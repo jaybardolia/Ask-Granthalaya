@@ -1,0 +1,87 @@
+# ==============================================================================
+# Datasets, Questions & Local Raw Corpus (keep out of GitHub)
+# ==============================================================================
+/texts/
+/rag_ready/
+/test_questions/
+
+# Any loose dataset acquisition, probe, cleanup scripts, logs, or data at root
+/*.py
+/*.txt
+/*.log
+/*.json
+
+# ==============================================================================
+# Local AI Tools, Models & Desktop Apps (unrelated to mobile app repo)
+# ==============================================================================
+/AnythingLLM/
+/Ollama/
+/OllamaModels/
+*.exe
+*.msi
+*.zip
+*.7z
+*.pdf
+*.djvu
+
+# ==============================================================================
+# Secrets & Local State / Checkpoints
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+/ingest/out/
+/ingest/checkpoints/
+
+# ==============================================================================
+# Python
+# ==============================================================================
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ==============================================================================
+# Node / Vercel / Expo / Android
+# ==============================================================================
+node_modules/
+.vercel/
+.expo/
+dist/
+build/
+out/
+web-build/
+android/
+ios/
+expo-env.d.ts
+.kotlin/
+.metro-health-check*
+*.tsbuildinfo
+*.apk
+*.aab
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*.orig.*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ==============================================================================
+# Template Extras, OS & Editors
+# ==============================================================================
+.claude/
+/mobile/AGENTS.md
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
