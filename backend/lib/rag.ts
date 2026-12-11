@@ -65,24 +65,32 @@ function buildSafeFtsQuery(question: string): string {
 }
 
 async function retrieveHybridChunks(
-  ai: GoogleGenAI,
   db: Client,
   question: string,
   category?: string
 ): Promise<RawChunk[]> {
-  const embedModel = (process.env.GEMINI_EMBED_MODEL || "gemini-embedding-001").trim();
-  const embedDim = Number(process.env.EMBEDDING_DIM || "768");
-
-  const embResp = await ai.models.embedContent({
-    model: embedModel,
-    contents: [question],
-    config: {
-      taskType: "RETRIEVAL_QUERY",
-      outputDimensionality: embedDim,
+  const apiKey = (process.env.VOYAGE_API_KEY || "").trim();
+  if (!apiKey) throw new Error("VOYAGE_API_KEY must be configured.");
+  const embedDim = Number(process.env.EMBEDDING_DIM || "1024");
+  const response = await fetch("https://api.voyageai.com/v1/embeddings", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
     },
+    body: JSON.stringify({
+      input: [question],
+      model: "voyage-4-lite",
+      input_type: "query",
+      output_dimension: embedDim,
+    }),
   });
-
-  const vectorValues = embResp.embeddings?.[0]?.values;
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`Voyage query embedding failed (${response.status}): ${message.slice(0, 400)}`);
+  }
+  const embResp = await response.json() as { data?: Array<{ embedding?: number[] }> };
+  const vectorValues = embResp.data?.[0]?.embedding;
   if (!vectorValues || vectorValues.length === 0) {
     throw new Error("Failed to generate query embedding.");
   }
@@ -194,7 +202,7 @@ export async function askGranthalaya(
   const db = getDb();
   const chatModel = (process.env.GEMINI_CHAT_MODEL || "gemini-3.5-flash-lite").trim();
 
-  const chunks = await retrieveHybridChunks(ai, db, question, category);
+  const chunks = await retrieveHybridChunks(db, question, category);
 
   if (chunks.length === 0) {
     return {

@@ -1,7 +1,7 @@
 """Incremental ingestion pipeline for Ask Granthalaya.
 
 Reads clean Markdown / text / PDF files from `d:\\LLM\\rag_ready` (by default),
-chunks along headings and paragraphs, embeds with Gemini `gemini-embedding-001`,
+chunks along headings and paragraphs, embeds with Voyage AI,
 and upserts vectors + FTS5 entries into Turso while keeping a local SQLite
 checkpoint so dataset updates only re-process changed or new files.
 """
@@ -11,10 +11,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import queue
 import re
 import sqlite3
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -30,8 +33,7 @@ CHECKPOINT_DB = Path(__file__).resolve().parent / "checkpoints" / "ingest_state.
 
 CHUNK_MAX_CHARS = 1000
 CHUNK_OVERLAP = 150
-EMBED_BATCH_SIZE = 20
-SLEEP_BETWEEN_BATCHES_SEC = 1.5
+EMBED_BATCH_SIZE = 64
 
 
 @dataclass
@@ -198,7 +200,7 @@ def collect_files(source_dir: Path) -> list[Path]:
 
 def open_checkpoint(db_path: Path) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS ingested_files (
@@ -220,26 +222,38 @@ def embed_batch_with_retry(
     output_dim: int,
     max_retries: int = 6,
 ) -> list[list[float]]:
-    from google.genai import types
-
-    delay = 5.0
+    delay = 2.0
     for attempt in range(max_retries):
         try:
-            resp = client.models.embed_content(
+            resp = client.embed(
+                texts,
                 model=model,
-                contents=texts,
-                config=types.EmbedContentConfig(
-                    task_type="RETRIEVAL_DOCUMENT",
-                    output_dimensionality=output_dim,
-                ),
+                input_type="document",
+                output_dimension=output_dim,
             )
-            return [list(e.values) for e in resp.embeddings]
+            vectors = [list(vector) for vector in resp.embeddings]
+            if len(vectors) != len(texts) or any(len(vector) != output_dim for vector in vectors):
+                raise RuntimeError("Voyage returned an unexpected number or dimension of embeddings.")
+            return vectors
         except Exception as exc:
-            msg = str(exc)
-            if attempt == max_retries - 1:
+            response = getattr(exc, "response", None)
+            status = (
+                getattr(exc, "http_status", None)
+                or getattr(exc, "status_code", None)
+                or getattr(response, "status_code", None)
+            )
+            headers = getattr(exc, "headers", None) or getattr(response, "headers", None)
+            retry_after = 0.0
+            if headers:
+                try:
+                    retry_after = float(headers.get("Retry-After", 0))
+                except (TypeError, ValueError):
+                    retry_after = 0.0
+            retryable = status == 429 or (isinstance(status, int) and status >= 500)
+            if not retryable or attempt == max_retries - 1:
                 raise
-            wait = delay * (2 ** attempt)
-            print(f"  [retry {attempt + 1}/{max_retries}] {msg[:120]} -> sleeping {wait:.0f}s", flush=True)
+            wait = max(retry_after, min(60.0, delay * (2 ** attempt)))
+            print(f"  [retry {attempt + 1}/{max_retries}] Voyage HTTP {status}; waiting {wait:.0f}s", flush=True)
             time.sleep(wait)
     raise RuntimeError("Unreachable")
 
@@ -362,64 +376,109 @@ def main() -> int:
             print(f"  {cat:<40} {d_cnt:>3} docs | {c_cnt:>5} chunks")
         return 0
 
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    embed_model = os.getenv("GEMINI_EMBED_MODEL", "gemini-embedding-001").strip()
-    embed_dim = int(os.getenv("EMBEDDING_DIM", "768"))
+    voyage_api_key = os.getenv("VOYAGE_API_KEY", "").strip()
+    embed_model = os.getenv("VOYAGE_EMBED_MODEL", "voyage-4-large").strip()
+    embed_dim = int(os.getenv("EMBEDDING_DIM", "1024"))
     turso_url = os.getenv("TURSO_DATABASE_URL", "").strip()
     turso_token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
 
-    if not api_key or api_key.startswith("your_"):
-        print("Missing GEMINI_API_KEY in d:\\LLM\\.env", file=sys.stderr)
+    if not voyage_api_key or voyage_api_key.startswith("your_"):
+        print("Missing VOYAGE_API_KEY in d:\\LLM\\.env", file=sys.stderr)
         return 1
     if not turso_url or not turso_token or turso_token.startswith("your_"):
         print("Missing TURSO_DATABASE_URL / TURSO_AUTH_TOKEN in d:\\LLM\\.env", file=sys.stderr)
         return 1
 
-    from google import genai
+    import voyageai
 
-    client = genai.Client(api_key=api_key)
-    turso = TursoHTTPClient(turso_url, turso_token)
-    ensure_schema(turso, embed_dim=embed_dim)
+    setup_turso = TursoHTTPClient(turso_url, turso_token)
+    ensure_schema(setup_turso, embed_dim=embed_dim)
+    setup_turso.close()
+
     ckpt = open_checkpoint(CHECKPOINT_DB)
+    pending: list[tuple[ParsedDoc, list[TextChunk]]] = []
+    for doc, chunks in parsed_docs:
+        row = ckpt.execute(
+            "SELECT sha256 FROM ingested_files WHERE rel_path = ?",
+            (doc.rel_path,),
+        ).fetchone()
+        if row and row[0] == doc.sha256:
+            continue
+        pending.append((doc, chunks))
+        if args.limit and len(pending) >= args.limit:
+            break
 
+    pending_chunks = sum(len(chunks) for _, chunks in pending)
+    print(f"Pending docs     : {len(pending)} (Voyage {embed_model}, batch {EMBED_BATCH_SIZE})", flush=True)
+    print(f"Pending chunks   : {pending_chunks:,}", flush=True)
+    if not pending:
+        ckpt.close()
+        print("Done. Newly ingested/updated files: 0")
+        return 0
+
+    work_q: queue.Queue[tuple[ParsedDoc, list[TextChunk]]] = queue.Queue()
+    for item in pending:
+        work_q.put(item)
+
+    lock = threading.Lock()
     processed = 0
+    processed_chunks = 0
+    started_at = time.monotonic()
+
+    def worker(worker_idx: int, key: str) -> None:
+        nonlocal processed, processed_chunks
+        client = voyageai.Client(api_key=key)
+        turso = TursoHTTPClient(turso_url, turso_token)
+        try:
+            while True:
+                try:
+                    doc, chunks = work_q.get_nowait()
+                except queue.Empty:
+                    return
+                try:
+                    with lock:
+                        print(f"[W{worker_idx}] {doc.rel_path} ({len(chunks)} chunks)...", flush=True)
+                    vectors: list[list[float]] = []
+                    for i in range(0, len(chunks), EMBED_BATCH_SIZE):
+                        batch_texts = [c.content for c in chunks[i : i + EMBED_BATCH_SIZE]]
+                        print(f"[W{worker_idx}] {doc.rel_path}: embedding {min(i + len(batch_texts), len(chunks))}/{len(chunks)} chunks", flush=True)
+                        vecs = embed_batch_with_retry(client, embed_model, batch_texts, embed_dim)
+                        vectors.extend(vecs)
+
+                    upsert_doc_to_turso(turso, doc, chunks, vectors)
+                    with lock:
+                        ckpt.execute(
+                            """
+                            INSERT INTO ingested_files (rel_path, sha256, chunk_count)
+                            VALUES (?, ?, ?)
+                            ON CONFLICT(rel_path) DO UPDATE SET
+                                sha256 = excluded.sha256,
+                                chunk_count = excluded.chunk_count,
+                                updated_at = datetime('now')
+                            """,
+                            (doc.rel_path, doc.sha256, len(chunks)),
+                        )
+                        ckpt.commit()
+                        processed += 1
+                        processed_chunks += len(chunks)
+                        elapsed = time.monotonic() - started_at
+                        print(f"[Progress] {processed}/{len(pending)} docs; {processed_chunks:,}/{pending_chunks:,} chunks committed; {elapsed / 60:.1f} min elapsed", flush=True)
+                except Exception as exc:
+                    with lock:
+                        print(f"[W{worker_idx}] Stopping on {doc.rel_path}: {exc}", file=sys.stderr, flush=True)
+                    return
+                finally:
+                    work_q.task_done()
+        finally:
+            turso.close()
+
     try:
-        for doc, chunks in parsed_docs:
-            row = ckpt.execute(
-                "SELECT sha256 FROM ingested_files WHERE rel_path = ?",
-                (doc.rel_path,),
-            ).fetchone()
-            if row and row[0] == doc.sha256:
-                continue
-
-            print(f"[INGEST] {doc.rel_path} ({len(chunks)} chunks)...", flush=True)
-            vectors: list[list[float]] = []
-            for i in range(0, len(chunks), EMBED_BATCH_SIZE):
-                batch_texts = [c.content for c in chunks[i : i + EMBED_BATCH_SIZE]]
-                vecs = embed_batch_with_retry(client, embed_model, batch_texts, embed_dim)
-                vectors.extend(vecs)
-                time.sleep(SLEEP_BETWEEN_BATCHES_SEC)
-
-            upsert_doc_to_turso(turso, doc, chunks, vectors)
-            ckpt.execute(
-                """
-                INSERT INTO ingested_files (rel_path, sha256, chunk_count)
-                VALUES (?, ?, ?)
-                ON CONFLICT(rel_path) DO UPDATE SET
-                    sha256 = excluded.sha256,
-                    chunk_count = excluded.chunk_count,
-                    updated_at = datetime('now')
-                """,
-                (doc.rel_path, doc.sha256, len(chunks)),
-            )
-            ckpt.commit()
-            processed += 1
-            if args.limit and processed >= args.limit:
-                print(f"Reached --limit={args.limit}, stopping cleanly (resumable).")
-                break
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            futures = [pool.submit(worker, 1, voyage_api_key)]
+            for fut in futures:
+                fut.result()
     finally:
         ckpt.close()
-        turso.close()
 
     print(f"Done. Newly ingested/updated files: {processed}")
     return 0

@@ -4,6 +4,8 @@
 /texts/
 /rag_ready/
 /test_questions/
+/rag_ready_embeddings_bge_m3/
+
 
 # Any loose dataset acquisition, probe, cleanup scripts, logs, or data at root
 /*.py

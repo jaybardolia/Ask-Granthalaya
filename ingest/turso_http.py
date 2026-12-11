@@ -75,7 +75,7 @@ class TursoHTTPClient:
         return res[0] if res else {}
 
 
-def ensure_schema(turso: TursoHTTPClient, embed_dim: int = 768) -> None:
+def ensure_schema(turso: TursoHTTPClient, embed_dim: int = 1024) -> None:
     """Create documents, chunks, vector index, and FTS5 table in Turso."""
     stmts: list[tuple[str, list[Any]]] = [
         (
