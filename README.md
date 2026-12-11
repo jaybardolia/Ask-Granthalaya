@@ -2,7 +2,7 @@
 
 **Ask Granthalaya** is a private, citation-grounded Retrieval-Augmented Generation (RAG) study companion for **Bhairava Sādhana**, **Trika Philosophy**, **Kashmir Shaivism**, **Śāstra & Purāṇas**, and **Stotras**. Built as a native Android app on a 100% free-tier cloud stack, it retrieves passages directly from a curated library of **374 primary texts and discourses (45,132 indexed chunks)** across English, Sanskrit (IAST & Devanagari), Hindi, and Hinglish.
 
-> **Download Latest Android APK:** [**Ask Granthalaya v1.0.0 (.apk)**](https://expo.dev/accounts/jay_bardolia/projects/ask-granthalaya/builds/8cd0862d-3e14-410a-8764-9ca9f558b8f5)
+> **Download Latest Android APK:** [**Ask Granthalaya v1.0.0 (.apk)**](https://expo.dev/accounts/jay_bardolia/projects/ask-granthalaya/builds/7d6a0d10-3b5a-47e1-a800-82911c6c82bb)
 
 ---
 
