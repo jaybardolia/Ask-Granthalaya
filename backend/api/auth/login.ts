@@ -17,13 +17,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     let body: Record<string, unknown>;
     try {
-      body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+      const parsed = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return res.status(400).json({ error: "Invalid request body." });
+      }
+      body = parsed as Record<string, unknown>;
     } catch {
       return res.status(400).json({ error: "Invalid request body." });
     }
 
-    const username = normalizeUsername(String(body.username || ""));
-    const password = String(body.password || "");
+    if (typeof body.username !== "string" || typeof body.password !== "string") {
+      return res.status(400).json({ error: "Username and password must be strings." });
+    }
+    const username = normalizeUsername(body.username);
+    const password = body.password;
 
     if (!username || !password) {
       return res.status(401).json({ error: "Invalid username or password." });

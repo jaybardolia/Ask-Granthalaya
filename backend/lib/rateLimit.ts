@@ -18,10 +18,11 @@ async function ensureRateLimitTable(): Promise<void> {
 }
 
 export function getClientIpHash(req: VercelRequest): string {
+  const vercelFwd = req.headers["x-vercel-forwarded-for"];
+  const realIp = req.headers["x-real-ip"];
   const fwd = req.headers["x-forwarded-for"];
-  const rawIp = (Array.isArray(fwd) ? fwd[0] : fwd || "").split(",")[0].trim()
-    || req.socket?.remoteAddress
-    || "unknown";
+  const pick = (h: string | string[] | undefined) => (Array.isArray(h) ? h[0] : h || "").split(",")[0].trim();
+  const rawIp = pick(vercelFwd) || pick(realIp) || pick(fwd) || req.socket?.remoteAddress || "unknown";
   const salt = (process.env.JWT_SECRET || "granthalaya-ip-salt").trim();
   return crypto.createHash("sha256").update(`${salt}:${rawIp}`).digest("hex").slice(0, 32);
 }
@@ -52,6 +53,10 @@ export async function enforceRateLimit(
   const row = result.rows[0];
   const count = Number(row?.count ?? 1);
   const resetAt = Number(row?.reset_at ?? nextReset);
+
+  if (Math.random() < 0.02) {
+    await db.execute({ sql: "DELETE FROM ip_rate_limits WHERE reset_at < ?", args: [now] }).catch(() => undefined);
+  }
 
   if (count > limit) {
     const retryAfter = Math.max(1, resetAt - now);

@@ -26,7 +26,13 @@ export function authenticateRequest(req: VercelRequest, res: VercelResponse): Au
   const bearer = (Array.isArray(authHeader) ? authHeader[0] : authHeader || "").trim();
   if (bearer.toLowerCase().startsWith("bearer ")) {
     const token = bearer.slice(7).trim();
-    const payload = verifySessionToken(token);
+    let payload = null;
+    try {
+      payload = verifySessionToken(token);
+    } catch {
+      res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
+      return null;
+    }
     if (!payload) {
       res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
       return null;
