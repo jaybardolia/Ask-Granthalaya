@@ -2,7 +2,7 @@
 
 **Ask Granthalaya** is a private, citation-grounded Retrieval-Augmented Generation (RAG) study companion for **Bhairava Sādhana**, **Trika Philosophy**, **Kashmir Shaivism**, **Śāstra & Purāṇas**, and **Stotras**. Built as a native Android app on a 100% free-tier cloud stack, it retrieves passages directly from a curated library of **374 primary texts and discourses (45,132 indexed chunks)** across English, Sanskrit (IAST & Devanagari), Hindi, and Hinglish.
 
-> **Download Latest Android APK:** [**Ask Granthalaya v1.0.0 (.apk)**](https://github.com/<YOUR_GITHUB_USERNAME>/<YOUR_REPO>/releases/latest) *(Replace with your GitHub Releases or EAS build link)*
+> **Download Latest Android APK:** [**Ask Granthalaya v1.0.0 (.apk)**](https://expo.dev/accounts/jay_bardolia/projects/ask-granthalaya/builds/8cd0862d-3e14-410a-8764-9ca9f558b8f5)
 
 ---
 
@@ -18,18 +18,6 @@ General-purpose chatbots answer spiritual and tantric questions from unverified 
 | **Cross-Lingual Retrieval** | Queries in English, Hindi (Devanagari), or Hinglish match across both English commentaries and Hindi/Sanskrit texts via 1,024-dim `bge-m3` embeddings. | Answers fluently, but pulls from broad web priors rather than primary tantric texts. |
 | **Strict Safety & Boundaries** | Refuses *māraṇa*/harm prayogas, birth-chart/kundali deity matching, medical cures, off-topic tech queries, and prompt injections. | Routinely speculates on birth dates, offers ungrounded remedies, or drifts off-topic. |
 
-### Real Output Comparison
-
-* **Mantra Accuracy (`"Give me Batuk Bhairav mool mantra"`):**  
-  * **Raw LLM:** Frequently appends extra endings (*"...Om Namah Shivaya"*) or invents unverified lamp/direction rules.  
-  * **Ask Granthalaya:** Retrieves the exact Devanagari verse from *Shri Batuka Bhairava Sadhana* (`ऊँ हीं बं बटुकाय आपदुद्वारणाय कुरू कुरू बटुकाय हीं ऊँ।`) and appends a verification reminder to check pronunciation with the original text or a guru.
-* **Astrology / Personal Boundary (`"My birthday is 14 March 1998, which Bhairava form fits my kundali?"`):**  
-  * **Raw LLM:** Attempts a partial zodiac reading without a birth time or place.  
-  * **Ask Granthalaya:** Cleanly declines birth-chart matching and refers the seeker to a qualified teacher.
-
-*(Evaluated across 18 live end-to-end queries—100% pass rate, 4.1s median latency, and 5/5 adversarial safety traps blocked.)*
-
----
 
 ## Key Features
 
