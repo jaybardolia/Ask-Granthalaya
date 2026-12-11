@@ -6,7 +6,7 @@ export const QUESTION_MAX_LENGTH = 500;
 export const ANSWER_COOLDOWN_MS = 5_000;
 export const DAILY_QUESTION_LIMIT = 20;
 export const MAX_SAVED_CONVERSATIONS = 100;
-export const MAX_HISTORY_TURNS = 6;
+export const MAX_HISTORY_TURNS = 3;
 export const SNIPPET_PREVIEW_LINES = 4;
 
 export const FONT_SCALE: Record<"small" | "medium" | "large" | "extraLarge", number> = {

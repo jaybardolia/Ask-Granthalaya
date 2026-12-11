@@ -61,3 +61,9 @@ export const CATEGORY_OPTIONS: CategoryOption[] = [
   { id: "06_Contemporary_Bhairava_Discourses", label: "Contemporary" },
   { id: "07_SelfHelp_and_Modern_Dilemmas", label: "Modern reflections" },
 ];
+
+export function formatCategoryLabel(categoryId: string): string {
+  const match = CATEGORY_OPTIONS.find((opt) => opt.id === categoryId);
+  if (match) return match.label;
+  return categoryId.replace(/^\d+[_-]?/, "").replace(/[_-]+/g, " ").trim() || categoryId;
+}

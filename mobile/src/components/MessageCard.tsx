@@ -33,6 +33,12 @@ export function MessageCard({ message, palette, answerSize, readingFont, reduced
     ]).start();
   }, [animate, reducedMotion, opacity, rise]);
 
+  const [copied, setCopied] = useState(false);
+  const copyAnswer = () => {
+    void Clipboard.setStringAsync(message.content);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
   const share = () => Share.share({ message: `${message.content}${message.sources?.length ? `\n\nSource: ${message.sources.map((source) => source.book_title).join(", ")}` : ""}` });
   const cardStyle = isUser
     ? { alignSelf: "flex-end" as const, maxWidth: "85%" as const, backgroundColor: palette.surfaceMuted, borderRadius: radii.card, paddingHorizontal: spacing.lg, paddingVertical: spacing.md }
@@ -49,7 +55,7 @@ export function MessageCard({ message, palette, answerSize, readingFont, reduced
           <>
             <SourceList sources={message.sources ?? []} palette={palette} fontSize={answerSize} readingFont={readingFont} reducedMotion={reducedMotion} />
             <View style={{ flexDirection: "row", alignItems: "center", marginTop: spacing.xs, marginLeft: -spacing.sm }}>
-              <IconButton icon="copy" label="Copy answer" palette={palette} onPress={() => void Clipboard.setStringAsync(message.content)} />
+              <IconButton icon={copied ? "check" : "copy"} label="Copy answer" palette={palette} color={copied ? palette.accent : undefined} onPress={copyAnswer} />
               <IconButton icon="share-2" label="Share answer" palette={palette} onPress={() => void share()} />
               <IconButton icon="bookmark" label={isSaved ? "Remove saved answer" : "Save answer"} palette={palette} color={isSaved ? palette.accent : undefined} onPress={() => onSave(message, question)} />
             </View>

@@ -100,7 +100,7 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (!settings.accessPin || offline) return;
+    if (!settings.apiBaseUrl || offline) return;
     let active = true;
     void fetchCategories(settings.apiBaseUrl, settings.accessPin).then((items) => {
       if (active) setCategoryOptions([{ id: "ALL", label: "All texts" }, ...items]);
@@ -180,20 +180,23 @@ export function AppShell() {
     setValidation("");
     setLastStatus("");
     try {
+      const result = await askBackend(settings.apiBaseUrl, settings.accessPin, question, settings.selectedCategory, requestThreadMessages);
       if (!retry) {
         setDailyCount((count) => count + 1);
         await incrementDailyQuestionCount();
       }
-      const result = await askBackend(settings.apiBaseUrl, settings.accessPin, question, settings.selectedCategory, requestThreadMessages);
       const noSources = result.sources.length === 0;
       const answer: ChatMessage = { id: `a-${Date.now()}`, role: "assistant", content: result.answer, sources: result.sources, model: result.model, createdAt: Date.now(), kind: noSources ? "notice" : "message", includeInHistory: !noSources };
       const lastQuestionId = [...displayedMessages].reverse().find((message) => message.role === "user" && message.content === question)?.id;
       const priorMessages = displayedMessages.map((message) => noSources && message.id === lastQuestionId ? { ...message, includeInHistory: false } : message);
-      const next = threads.map((thread) => {
-        if (thread.id !== threadId) return thread;
-        return { ...thread, updatedAt: Date.now(), messages: [...priorMessages, answer] };
+      setThreads((prev) => {
+        const next = prev.map((thread) => {
+          if (thread.id !== threadId) return thread;
+          return { ...thread, updatedAt: Date.now(), messages: [...priorMessages, answer] };
+        });
+        void saveThreads(next);
+        return next;
       });
-      persistThreads(next);
       setLatestAssistantId(answer.id);
       setBlockedUntil(Date.now() + ANSWER_COOLDOWN_MS);
       if (noSources) setLastStatus("This reply has no library sources, so it will stay out of the next question’s context.");

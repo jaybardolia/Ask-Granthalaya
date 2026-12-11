@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, FlatList, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
 import type { Palette } from "../theme";
 import { fontFamilies, iconSizes, motion, radii, spacing, touchTarget } from "../theme";
@@ -70,7 +69,7 @@ export function ChatScreen({ messages, palette, answerSize, readingFont, reduced
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior="translate-with-padding" automaticOffset>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
       {messages.length === 0 ? (
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.lg, gap: spacing.md }} keyboardShouldPersistTaps="handled">
           <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 30, fontWeight: "600", textAlign: "center" }}>Granthalaya</Text>

@@ -57,8 +57,8 @@ const FTS_STOPWORDS = new Set([
   "on", "at", "by", "as", "be",
 ]);
 
-function buildSafeFtsQuery(question: string): string {
-  // Keep alphanumeric/Devanagari/IAST-friendly word tokens >= 2 chars, filter stopwords, join with OR
+function buildSafeFtsQuery(question: string, operator: "AND" | "OR" = "OR"): string {
+  // Keep alphanumeric/Devanagari/IAST-friendly word tokens >= 2 chars, filter stopwords, join with operator
   const tokens = question
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)
@@ -67,7 +67,20 @@ function buildSafeFtsQuery(question: string): string {
     .slice(0, 10);
 
   if (tokens.length === 0) return "";
-  return tokens.map((t) => `"${t.replace(/"/g, "")}"`).join(" OR ");
+  return tokens.map((t) => `"${t.replace(/"/g, "")}"`).join(` ${operator} `);
+}
+
+function buildRetrievalQuery(question: string, history: ChatTurn[] = []): string {
+  const trimmed = question.trim();
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  const referential = /\b(in detail|explain more|full|elaborate|this|it|above|more|that|them|those)\b/i.test(trimmed);
+  if (wordCount <= 10 || referential) {
+    const lastUserTurn = [...history].reverse().find((t) => t.role === "user" && t.content.trim());
+    if (lastUserTurn) {
+      return `${lastUserTurn.content.trim()} — ${trimmed}`;
+    }
+  }
+  return trimmed;
 }
 
 async function retrieveHybridChunks(
@@ -103,7 +116,7 @@ async function retrieveHybridChunks(
   const vecString = `[${vectorValues.map((v) => v.toFixed(6)).join(",")}]`;
 
   const hasCat = Boolean(category && category !== "ALL");
-  const candidatePool = hasCat ? 24 : 12;
+  const candidatePool = hasCat ? 40 : 30;
 
   const vectorSql = hasCat
     ? `
@@ -122,9 +135,8 @@ async function retrieveHybridChunks(
   const vectorArgs = hasCat ? [vecString, candidatePool, category!] : [vecString, candidatePool];
   const vecRes = await db.execute({ sql: vectorSql, args: vectorArgs });
 
-  const ftsQuery = buildSafeFtsQuery(question);
-  let ftsRows: RawChunk[] = [];
-  if (ftsQuery) {
+  const runFts = async (ftsQuery: string): Promise<RawChunk[]> => {
+    if (!ftsQuery) return [];
     const ftsSql = hasCat
       ? `
         SELECT c.id, c.doc_id, c.category, c.book_title, c.section_heading, c.content
@@ -132,7 +144,7 @@ async function retrieveHybridChunks(
         JOIN chunks c ON c.id = chunks_fts.rowid
         WHERE chunks_fts MATCH ? AND c.category = ?
         ORDER BY bm25(chunks_fts)
-        LIMIT 10
+        LIMIT 12
       `
       : `
         SELECT c.id, c.doc_id, c.category, c.book_title, c.section_heading, c.content
@@ -140,17 +152,24 @@ async function retrieveHybridChunks(
         JOIN chunks c ON c.id = chunks_fts.rowid
         WHERE chunks_fts MATCH ?
         ORDER BY bm25(chunks_fts)
-        LIMIT 10
+        LIMIT 12
       `;
     try {
       const ftsRes = await db.execute({
         sql: ftsSql,
         args: hasCat ? [ftsQuery, category!] : [ftsQuery],
       });
-      ftsRows = ftsRes.rows.map(mapRow);
+      return ftsRes.rows.map(mapRow);
     } catch {
-      // Fallback gracefully to vector-only if FTS query syntax fails on edge characters
-      ftsRows = [];
+      return [];
+    }
+  };
+
+  let ftsRows = await runFts(buildSafeFtsQuery(question, "AND"));
+  if (ftsRows.length < 4) {
+    const orRows = await runFts(buildSafeFtsQuery(question, "OR"));
+    if (orRows.length > ftsRows.length) {
+      ftsRows = orRows;
     }
   }
 
@@ -179,10 +198,10 @@ async function retrieveHybridChunks(
   for (const item of sorted) {
     const key = item.chunk.book_title;
     const count = perBookCount.get(key) || 0;
-    if (count >= 3) continue;
+    if (count >= 8) continue;
     perBookCount.set(key, count + 1);
     selected.push(item.chunk);
-    if (selected.length >= 8) break;
+    if (selected.length >= 12) break;
   }
 
   return selected;
@@ -208,7 +227,8 @@ export async function askGranthalaya(
   const db = getDb();
   const chatModel = (process.env.GEMINI_CHAT_MODEL || "gemini-3.5-flash-lite").trim();
 
-  const chunks = await retrieveHybridChunks(db, question, category);
+  const retrievalQuery = buildRetrievalQuery(question, history);
+  const chunks = await retrieveHybridChunks(db, retrievalQuery, category);
 
   if (chunks.length === 0) {
     return {
@@ -243,7 +263,7 @@ export async function askGranthalaya(
     config: {
       systemInstruction: SYSTEM_PROMPT,
       temperature: 0.3,
-      maxOutputTokens: 1400,
+      maxOutputTokens: 2500,
     },
   });
 

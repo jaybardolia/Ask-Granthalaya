@@ -52,6 +52,17 @@ export const answerSize: Record<FontSizeChoice, number> = {
   extraLarge: 20,
 };
 
-export function readingFamily(font: ReadingFont, devanagari: boolean): string {
-  return fontFamilies[font][devanagari ? "devanagari" : "latin"];
+export function readingFamily(font: ReadingFont, devanagari: boolean, bold = false, italic = false): string {
+  if (devanagari) {
+    if (font === "serif") return bold ? "NotoSerifDevanagariBold" : "NotoSerifDevanagari";
+    return bold ? "NotoSansDevanagariBold" : "NotoSansDevanagari";
+  }
+  if (font === "serif") {
+    if (bold) return "NotoSerifBold";
+    if (italic) return "NotoSerifItalic";
+    return "NotoSerif";
+  }
+  if (bold) return "NotoSansBold";
+  if (italic) return "NotoSansItalic";
+  return "NotoSans";
 }

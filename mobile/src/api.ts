@@ -1,5 +1,5 @@
 import { ASK_TIMEOUT_MS, HEALTH_TIMEOUT_MS, MAX_HISTORY_TURNS } from "./config";
-import type { CategoryOption, ChatMessage, SourceExcerpt } from "./types";
+import { formatCategoryLabel, type CategoryOption, type ChatMessage, type SourceExcerpt } from "./types";
 
 export interface HealthResponse {
   ok: boolean;
@@ -108,7 +108,7 @@ export async function fetchCategories(baseUrl: string, pin: string): Promise<Cat
   const parsed: CategoryOption[] = [];
   for (const item of rawItems) {
     if (typeof item === "string" && item.trim()) {
-      parsed.push({ id: item, label: item.replace(/[_-]+/g, " ").replace(/^\d+\s*/, "") });
+      parsed.push({ id: item, label: formatCategoryLabel(item) });
       continue;
     }
     const record = objectValue(item);

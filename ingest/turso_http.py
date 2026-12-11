@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
@@ -24,6 +25,8 @@ def _encode_arg(val: Any) -> dict[str, Any]:
         return {"type": "integer", "value": str(val)}
     if isinstance(val, float):
         return {"type": "float", "value": repr(val)}
+    if isinstance(val, (bytes, bytearray)):
+        return {"type": "blob", "base64": base64.b64encode(bytes(val)).decode("ascii")}
     return {"type": "text", "value": str(val)}
 
 
@@ -127,7 +130,7 @@ def ensure_schema(turso: TursoHTTPClient, embed_dim: int = 1024) -> None:
         (
             """
             CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
-            USING fts5(content, book_title, section_heading)
+            USING fts5(content, book_title, section_heading, tokenize='unicode61 remove_diacritics 2')
             """,
             [],
         ),

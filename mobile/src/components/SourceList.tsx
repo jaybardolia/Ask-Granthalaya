@@ -4,7 +4,7 @@ import Feather from "@expo/vector-icons/Feather";
 import * as Clipboard from "expo-clipboard";
 import type { Palette } from "../theme";
 import { fontFamilies, radii, spacing, touchTarget } from "../theme";
-import type { ReadingFont, SourceExcerpt } from "../types";
+import { formatCategoryLabel, type ReadingFont, type SourceExcerpt } from "../types";
 import { BottomSheet } from "./BottomSheet";
 import { RichText } from "./RichText";
 
@@ -17,7 +17,14 @@ export function SourceList({ sources, palette, fontSize, readingFont, reducedMot
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   if (!sources.length) return null;
+
+  const copyExcerpt = (key: string, text: string) => {
+    void Clipboard.setStringAsync(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1500);
+  };
 
   return (
     <>
@@ -35,13 +42,18 @@ export function SourceList({ sources, palette, fontSize, readingFont, reducedMot
             const hasMore = source.excerpt.length > preview.length || source.excerpt.includes("\n");
             return <View key={key} style={{ borderWidth: 1, borderColor: palette.border, borderRadius: radii.card, padding: spacing.lg, marginBottom: spacing.md, backgroundColor: palette.surface }}>
               <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: spacing.md }}>
-                <Text style={{ flex: 1, color: palette.text, fontFamily: fontFamilies.ui, fontSize: 16, fontWeight: "600", lineHeight: 22 }}>{source.book_title}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Copy source excerpt" onPress={() => void Clipboard.setStringAsync(source.excerpt)} style={{ minWidth: touchTarget, minHeight: touchTarget, alignItems: "center", justifyContent: "center", marginTop: -spacing.sm }}>
-                  <Feather name="copy" size={16} color={palette.textSecondary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 16, fontWeight: "600", lineHeight: 22 }}>{source.book_title}</Text>
+                  {Boolean(source.section_heading?.trim()) && (
+                    <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 13, lineHeight: 18, marginTop: 2 }}>{source.section_heading}</Text>
+                  )}
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel="Copy source excerpt" onPress={() => copyExcerpt(key, source.excerpt)} style={{ minWidth: touchTarget, minHeight: touchTarget, alignItems: "center", justifyContent: "center", marginTop: -spacing.sm }}>
+                  <Feather name={copiedKey === key ? "check" : "copy"} size={16} color={copiedKey === key ? palette.accent : palette.textSecondary} />
                 </Pressable>
               </View>
-              <Text style={{ alignSelf: "flex-start", color: palette.accent, fontFamily: fontFamilies.ui, fontSize: 12, backgroundColor: palette.accentSoft, borderRadius: radii.pill, overflow: "hidden", paddingHorizontal: spacing.md, paddingVertical: spacing.xs, marginTop: spacing.xs, marginBottom: spacing.md }}>{source.category}</Text>
-              <Pressable onLongPress={() => void Clipboard.setStringAsync(source.excerpt)} accessibilityLabel="Long press to copy source excerpt">
+              <Text style={{ alignSelf: "flex-start", color: palette.accent, fontFamily: fontFamilies.ui, fontSize: 12, backgroundColor: palette.accentSoft, borderRadius: radii.pill, overflow: "hidden", paddingHorizontal: spacing.md, paddingVertical: spacing.xs, marginTop: spacing.xs, marginBottom: spacing.md }}>{formatCategoryLabel(source.category)}</Text>
+              <Pressable onLongPress={() => copyExcerpt(key, source.excerpt)} accessibilityLabel="Long press to copy source excerpt">
                 <RichText text={isExpanded ? source.excerpt : preview} color={palette.textSecondary} fontSize={fontSize * 0.9} selectable readingFont={readingFont} />
               </Pressable>
               {hasMore && <Pressable accessibilityRole="button" accessibilityLabel={isExpanded ? "Show less of source" : "Show more of source"} onPress={() => setExpanded((current) => ({ ...current, [key]: !isExpanded }))} style={{ minHeight: touchTarget, justifyContent: "center", alignSelf: "flex-start" }}>
