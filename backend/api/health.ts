@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { applyCors } from "../lib/auth.js";
+import { applyCors, requirePin } from "../lib/auth.js";
 import { getDb } from "../lib/rag.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(res);
   if (req.method === "OPTIONS") return res.status(204).end();
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
+  if (!requirePin(req, res)) return;
 
   try {
     const db = getDb();

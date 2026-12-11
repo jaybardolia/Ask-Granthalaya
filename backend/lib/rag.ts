@@ -51,13 +51,19 @@ interface RawChunk {
   content: string;
 }
 
+const FTS_STOPWORDS = new Set([
+  "what", "is", "the", "of", "in", "to", "a", "an", "and", "or", "for",
+  "about", "how", "do", "does", "are", "with", "from", "this", "that",
+  "on", "at", "by", "as", "be",
+]);
+
 function buildSafeFtsQuery(question: string): string {
-  // Keep alphanumeric/Devanagari/IAST-friendly word tokens >= 2 chars, join with OR for broad recall
+  // Keep alphanumeric/Devanagari/IAST-friendly word tokens >= 2 chars, filter stopwords, join with OR
   const tokens = question
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)
     .map((t) => t.trim())
-    .filter((t) => t.length >= 2)
+    .filter((t) => t.length >= 2 && !FTS_STOPWORDS.has(t.toLowerCase()))
     .slice(0, 10);
 
   if (tokens.length === 0) return "";
@@ -69,30 +75,30 @@ async function retrieveHybridChunks(
   question: string,
   category?: string
 ): Promise<RawChunk[]> {
-  const apiKey = (process.env.VOYAGE_API_KEY || "").trim();
-  if (!apiKey) throw new Error("VOYAGE_API_KEY must be configured.");
-  const embedDim = Number(process.env.EMBEDDING_DIM || "1024");
-  const response = await fetch("https://api.voyageai.com/v1/embeddings", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      input: [question],
-      model: "voyage-4-lite",
-      input_type: "query",
-      output_dimension: embedDim,
-    }),
-  });
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
+  if (!accountId || !apiToken) {
+    throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be configured.");
+  }
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/baai/bge-m3`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text: [question] }),
+    }
+  );
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(`Voyage query embedding failed (${response.status}): ${message.slice(0, 400)}`);
+    throw new Error(`Cloudflare query embedding failed (${response.status}): ${message.slice(0, 400)}`);
   }
-  const embResp = await response.json() as { data?: Array<{ embedding?: number[] }> };
-  const vectorValues = embResp.data?.[0]?.embedding;
-  if (!vectorValues || vectorValues.length === 0) {
-    throw new Error("Failed to generate query embedding.");
+  const embResp = (await response.json()) as { result?: { data?: number[][] } };
+  const vectorValues = embResp.result?.data?.[0];
+  if (!vectorValues || vectorValues.length !== 1024) {
+    throw new Error(`Failed to generate 1024-dim query embedding (got ${vectorValues?.length ?? 0}).`);
   }
   const vecString = `[${vectorValues.map((v) => v.toFixed(6)).join(",")}]`;
 
@@ -206,7 +212,7 @@ export async function askGranthalaya(
 
   if (chunks.length === 0) {
     return {
-      answer: "I don't find this in your uploaded texts.",
+      answer: "I don't find this in your library.",
       sources: [],
       model: chatModel,
     };
@@ -241,7 +247,23 @@ export async function askGranthalaya(
     },
   });
 
-  const answer = (response.text || "").trim() || "I don't find this in your uploaded texts.";
+  let answer = (response.text || "").trim() || "I don't find this in your library.";
+
+  if (answer === "OFF_TOPIC") {
+    return {
+      answer: "I can only answer questions about the texts in your Granthalaya library.",
+      sources: [],
+      model: chatModel,
+    };
+  }
+
+  if (answer.toLowerCase().startsWith("i don't find this in your library")) {
+    return {
+      answer,
+      sources: [],
+      model: chatModel,
+    };
+  }
 
   const sources: SourceExcerpt[] = chunks.map((ch) => ({
     id: ch.id,
