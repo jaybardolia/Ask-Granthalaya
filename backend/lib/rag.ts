@@ -71,15 +71,20 @@ function buildSafeFtsQuery(question: string, operator: "AND" | "OR" = "OR"): str
 }
 
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-    const retryable = /\b(429|500|502|503|504)\b|timeout|timed out|network|fetch failed|econnreset|socket/i.test(msg);
-    if (!retryable) throw err;
-    await new Promise((r) => setTimeout(r, 1000));
-    return await fn();
+  const delays = [1000, 2000];
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= delays.length; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+      const retryable = /\b(429|500|502|503|504)\b|timeout|timed out|network|fetch failed|econnreset|socket/i.test(msg);
+      if (!retryable || attempt === delays.length) throw err;
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
   }
+  throw lastErr;
 }
 
 function buildRetrievalQuery(question: string, history: ChatTurn[] = []): string {

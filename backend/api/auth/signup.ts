@@ -1,0 +1,52 @@
+import crypto from "node:crypto";
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { applyCors } from "../../lib/auth.js";
+import { getDb } from "../../lib/rag.js";
+import { DAILY_LIMIT, ensureUsersTable, hashPassword, normalizeUsername, signSessionToken } from "../../lib/users.js";
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  applyCors(res);
+  if (req.method === "OPTIONS") return res.status(204).end();
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+  try {
+    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    const username = normalizeUsername(String(body.username || ""));
+    const password = String(body.password || "");
+
+    if (!username) {
+      return res.status(400).json({ error: "Username must be 3–30 characters (letters, numbers, ., _, -)." });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ error: "Password must be at least 6 characters." });
+    }
+
+    await ensureUsersTable();
+    const db = getDb();
+    const existing = await db.execute({
+      sql: "SELECT id FROM users WHERE username = ?",
+      args: [username],
+    });
+    if (existing.rows.length > 0) {
+      return res.status(409).json({ error: "That username is already taken." });
+    }
+
+    const id = crypto.randomUUID();
+    const passwordHash = hashPassword(password);
+    const createdAt = Math.floor(Date.now() / 1000);
+
+    await db.execute({
+      sql: "INSERT INTO users (id, username, password_hash, is_unlimited, daily_count, daily_date, created_at) VALUES (?, ?, ?, 0, 0, '', ?)",
+      args: [id, username, passwordHash, createdAt],
+    });
+
+    const token = signSessionToken(id, username);
+    return res.status(201).json({
+      token,
+      user: { id, username, isUnlimited: false, dailyRemaining: DAILY_LIMIT },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create account";
+    return res.status(500).json({ error: message });
+  }
+}

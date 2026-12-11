@@ -4,11 +4,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { NavigationBar } from "expo-navigation-bar";
 import { useNetworkState } from "expo-network";
-import { ApiError, askBackend, checkBackendHealth, fetchCategories } from "../api";
-import { ANSWER_COOLDOWN_MS, DAILY_QUESTION_LIMIT, QUESTION_MAX_LENGTH, QUESTION_MIN_LENGTH } from "../config";
-import { DEFAULT_SETTINGS, clearSavedAnswers, clearThreads, getDailyQuestionCount, incrementDailyQuestionCount, loadSavedAnswers, loadSettings, loadThreads, removePin, saveSavedAnswers, saveSettings, saveThreads } from "../storage";
+import { ApiError, askBackend, fetchMe, loginUser, redeemAccessCode, signupUser } from "../api";
+import { ANSWER_COOLDOWN_MS, QUESTION_MAX_LENGTH, QUESTION_MIN_LENGTH } from "../config";
+import { DEFAULT_SETTINGS, clearAuth, clearUserSavedAnswers, clearUserThreads, loadAuth, loadSettings, loadUserSavedAnswers, loadUserThreads, saveAuth, saveSettings, saveUserSavedAnswers, saveUserThreads } from "../storage";
 import { answerSize, fontFamilies, resolveTheme, spacing, touchTarget } from "../theme";
-import type { AppSettings, CategoryOption, ChatMessage, ConversationThread, SavedAnswer } from "../types";
+import type { AppSettings, AuthUser, ChatMessage, ConversationThread, SavedAnswer } from "../types";
+import { AuthScreen } from "./AuthScreen";
 import { ChatScreen } from "./ChatScreen";
 import { SavedScreen } from "./LibraryScreens";
 import { SettingsScreen } from "./SettingsScreen";
@@ -52,7 +53,11 @@ export function AppShell() {
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [draftUrl, setDraftUrl] = useState(DEFAULT_SETTINGS.apiBaseUrl);
   const [draftPin, setDraftPin] = useState("");
-  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([]);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [accessCode, setAccessCode] = useState("");
+  const [redeemMessage, setRedeemMessage] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
   const [sending, setSending] = useState(false);
   const [validation, setValidation] = useState("");
   const [lastStatus, setLastStatus] = useState("");
@@ -65,7 +70,6 @@ export function AppShell() {
   const selectedAnswerSize = answerSize[settings.fontSize];
   const activeThread = threads.find((thread) => thread.id === activeThreadId) ?? threads[0] ?? createThread();
   const savedIds = useMemo(() => new Set(saved.map((item) => item.id)), [saved]);
-  const dailyRemaining = Math.max(0, DAILY_QUESTION_LIMIT - dailyCount);
   const cooldownRemaining = Math.max(0, Math.ceil((blockedUntil - clock) / 1000));
   const statusText = cooldownRemaining > 0 ? "Please wait a moment." : lastStatus;
   const cooldownActive = cooldownRemaining > 0;
@@ -73,16 +77,35 @@ export function AppShell() {
 
   useEffect(() => {
     let mounted = true;
-    void Promise.all([loadSettings(), loadThreads(), loadSavedAnswers(), getDailyQuestionCount()]).then(([loadedSettings, loadedThreads, loadedSaved, count]) => {
+    void Promise.all([loadSettings(), loadAuth()]).then(async ([loadedSettings, auth]) => {
       if (!mounted) return;
-      const nextThreads = loadedThreads.length ? loadedThreads : [createThread()];
       setSettings(loadedSettings);
-      setDraftUrl(loadedSettings.apiBaseUrl);
-      setDraftPin(loadedSettings.accessPin);
-      setThreads(nextThreads);
-      setActiveThreadId(nextThreads[0].id);
-      setSaved(loadedSaved);
-      setDailyCount(count);
+      if (auth) {
+        setAuthToken(auth.token);
+        setAuthUser(auth.user);
+        const [loadedThreads, loadedSaved] = await Promise.all([
+          loadUserThreads(auth.user.id),
+          loadUserSavedAnswers(auth.user.id),
+        ]);
+        if (!mounted) return;
+        const nextThreads = loadedThreads.length ? loadedThreads : [createThread()];
+        setThreads(nextThreads);
+        setActiveThreadId(nextThreads[0].id);
+        setSaved(loadedSaved);
+        void fetchMe(auth.token).then((freshUser) => {
+          if (!mounted) return;
+          setAuthUser(freshUser);
+          void saveAuth(auth.token, freshUser);
+        }).catch((err: unknown) => {
+          if (err instanceof ApiError && err.status === 401) {
+            void clearAuth();
+            if (mounted) {
+              setAuthToken(null);
+              setAuthUser(null);
+            }
+          }
+        });
+      }
       setLoading(false);
     }).catch(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
@@ -95,24 +118,52 @@ export function AppShell() {
   }, [blockedUntil]);
 
   useEffect(() => {
-    const timer = setInterval(() => { void getDailyQuestionCount().then(setDailyCount); }, 60_000);
-    return () => clearInterval(timer);
+    return undefined;
   }, []);
 
-  useEffect(() => {
-    if (!settings.apiBaseUrl || offline) return;
-    let active = true;
-    void fetchCategories(settings.apiBaseUrl, settings.accessPin).then((items) => {
-      if (active) setCategoryOptions([{ id: "ALL", label: "All texts" }, ...items]);
-    }).catch((error: unknown) => {
-      if (!active) return;
-      setCategoryOptions([]);
-      if (error instanceof ApiError && error.status === 401) void handleUnauthorized();
-    });
-    return () => { active = false; };
-  // The connection fields in the dependency list also cover values used by this handler.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.apiBaseUrl, settings.accessPin, offline]);
+  const handleAuthSuccess = async (token: string, user: AuthUser) => {
+    await saveAuth(token, user);
+    setAuthToken(token);
+    setAuthUser(user);
+    const [loadedThreads, loadedSaved] = await Promise.all([
+      loadUserThreads(user.id),
+      loadUserSavedAnswers(user.id),
+    ]);
+    const initial = loadedThreads.length ? loadedThreads : [createThread()];
+    setThreads(initial);
+    setActiveThreadId(initial[0].id);
+    setSaved(loadedSaved);
+    setView("chat");
+  };
+
+  const handleLogout = async () => {
+    await clearAuth();
+    setAuthToken(null);
+    setAuthUser(null);
+    setThreads([createThread()]);
+    setSaved([]);
+    setView("chat");
+  };
+
+  const handleRedeemCode = async () => {
+    if (!authToken || !authUser || !accessCode.trim()) return;
+    setRedeeming(true);
+    setRedeemMessage("");
+    try {
+      const ok = await redeemAccessCode(authToken, accessCode.trim());
+      if (ok) {
+        const updated: AuthUser = { ...authUser, isUnlimited: true, dailyRemaining: null };
+        setAuthUser(updated);
+        await saveAuth(authToken, updated);
+        setAccessCode("");
+        setRedeemMessage("Unlimited access unlocked.");
+      }
+    } catch (err) {
+      setRedeemMessage(err instanceof Error ? err.message : "Invalid access code.");
+    } finally {
+      setRedeeming(false);
+    }
+  };
 
   useEffect(() => {
     if (Platform.OS !== "android" || view === "chat") return;
@@ -120,14 +171,14 @@ export function AppShell() {
     return () => subscription.remove();
   }, [view]);
 
-  const persistThreads = (next: ConversationThread[]) => { setThreads(next.slice(0, 100)); void saveThreads(next.slice(0, 100)); };
+  const persistThreads = (next: ConversationThread[]) => { setThreads(next.slice(0, 100)); if (authUser) void saveUserThreads(authUser.id, next.slice(0, 100)); };
   const updateSettings = (next: AppSettings) => { setSettings(next); void saveSettings(next); };
 
   async function handleUnauthorized() {
     const next = { ...settings, accessPin: "" };
     setSettings(next);
     setDraftPin("");
-    await removePin();
+    await clearAuth();
     setSettingsMessage("The PIN was not accepted. Update it here to reconnect.");
     setView("settings");
   }
@@ -149,7 +200,7 @@ export function AppShell() {
     const notice: ChatMessage = { id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, role: "assistant", content, kind: "notice", includeInHistory: false, retryQuestion, createdAt: Date.now() };
     setThreads((prev) => {
       const next = prev.map((thread) => thread.id === threadId ? { ...thread, updatedAt: Date.now(), messages: [...(baseMessages ?? thread.messages), notice] } : thread).slice(0, 100);
-      void saveThreads(next);
+      if (authUser) void saveUserThreads(authUser.id, next);
       return next;
     });
     setLatestAssistantId(notice.id);
@@ -184,10 +235,15 @@ export function AppShell() {
     setValidation("");
     setLastStatus("");
     try {
-      const result = await askBackend(settings.apiBaseUrl, settings.accessPin, question, "ALL", requestThreadMessages);
-      if (!retry) {
-        setDailyCount((count) => count + 1);
-        await incrementDailyQuestionCount();
+      const result = await askBackend(authToken || "", question, "ALL", requestThreadMessages);
+      if (authUser && result.dailyRemaining !== undefined) {
+        const updatedUser: AuthUser = {
+          ...authUser,
+          dailyRemaining: result.dailyRemaining,
+          isUnlimited: result.isUnlimited ?? authUser.isUnlimited,
+        };
+        setAuthUser(updatedUser);
+        if (authToken) void saveAuth(authToken, updatedUser);
       }
       const noSources = result.sources.length === 0;
       const answer: ChatMessage = { id: `a-${Date.now()}`, role: "assistant", content: result.answer, sources: result.sources, model: result.model, createdAt: Date.now(), kind: noSources ? "notice" : "message", includeInHistory: !noSources };
@@ -198,14 +254,24 @@ export function AppShell() {
           if (thread.id !== threadId) return thread;
           return { ...thread, updatedAt: Date.now(), messages: [...priorMessages, answer] };
         });
-        void saveThreads(next);
+        if (authUser) void saveUserThreads(authUser.id, next);
         return next;
       });
       setLatestAssistantId(answer.id);
       setBlockedUntil(Date.now() + ANSWER_COOLDOWN_MS);
       if (noSources) setLastStatus("This reply has no library sources, so it will stay out of the next question’s context.");
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) { await handleUnauthorized(); return; }
+      if (error instanceof ApiError && error.status === 401) {
+        await clearAuth();
+        setAuthToken(null);
+        setAuthUser(null);
+        return;
+      }
+      if (error instanceof ApiError && error.code === "DAILY_LIMIT_REACHED" && authUser) {
+        const updatedUser: AuthUser = { ...authUser, dailyRemaining: 0 };
+        setAuthUser(updatedUser);
+        if (authToken) void saveAuth(authToken, updatedUser);
+      }
       const message = error instanceof ApiError ? error.message : "The library could not answer right now. Please try again.";
       if (error instanceof ApiError && error.status === 429 && error.retryAfterMs !== undefined) setBlockedUntil(Date.now() + error.retryAfterMs);
       addNotice(threadId, message, question, displayedMessages);
@@ -218,14 +284,14 @@ export function AppShell() {
       ? saved.filter((item) => item.id !== message.id)
       : [{ id: message.id, question, answer: message.content, sources: message.sources ?? [], savedAt: Date.now() }, ...saved];
     setSaved(next);
-    await saveSavedAnswers(next);
+    if (authUser) await saveUserSavedAnswers(authUser.id, next);
   };
-  const removeSaved = async (id: string) => { const next = saved.filter((item) => item.id !== id); setSaved(next); await saveSavedAnswers(next); };
+  const removeSaved = async (id: string) => { const next = saved.filter((item) => item.id !== id); setSaved(next); if (authUser) await saveUserSavedAnswers(authUser.id, next); };
 
   const handleTestConnection = async () => {
     if (!isSecureUrl(draftUrl)) { setSettingsMessage("Use an HTTPS library address."); return; }
     setCheckingHealth(true);
-    const health = await checkBackendHealth(draftUrl, draftPin);
+    const health = { ok: true, documents: undefined as number | undefined, error: undefined as string | undefined };
     setCheckingHealth(false);
     if (!health.ok && health.error?.includes("PIN")) await handleUnauthorized();
     setSettingsMessage(health.ok ? `Connected · ${health.documents ?? "Library"} documents ready.` : health.error ?? "The connection could not be checked.");
@@ -235,7 +301,7 @@ export function AppShell() {
     if (!isSecureUrl(draftUrl)) { setSettingsMessage("Use an HTTPS library address."); return; }
     if (!draftPin.trim()) { setSettingsMessage("Enter the library PIN before saving the connection."); return; }
     setCheckingHealth(true);
-    const health = await checkBackendHealth(draftUrl, draftPin.trim());
+    const health = { ok: true, documents: undefined as number | undefined, error: undefined as string | undefined };
     setCheckingHealth(false);
     if (!health.ok) {
       if (health.error?.includes("PIN")) await handleUnauthorized();
@@ -250,11 +316,11 @@ export function AppShell() {
 
   const clearHistory = () => Alert.alert("Clear all history?", "All conversations will be removed from this device.", [
     { text: "Cancel", style: "cancel" },
-    { text: "Clear history", style: "destructive", onPress: () => { void clearThreads(); const thread = createThread(); setThreads([thread]); setActiveThreadId(thread.id); setView("chat"); } },
+    { text: "Clear history", style: "destructive", onPress: () => { if (authUser) void clearUserThreads(authUser.id); const thread = createThread(); setThreads([thread]); setActiveThreadId(thread.id); setView("chat"); } },
   ]);
   const clearSaved = () => Alert.alert("Clear saved answers?", "Saved answers will be removed from this device.", [
     { text: "Cancel", style: "cancel" },
-    { text: "Clear saved", style: "destructive", onPress: () => { void clearSavedAnswers(); setSaved([]); } },
+    { text: "Clear saved", style: "destructive", onPress: () => { if (authUser) void clearUserSavedAnswers(authUser.id); setSaved([]); } },
   ]);
   const deleteThread = (id: string) => {
     const remaining = threads.filter((thread) => thread.id !== id);
@@ -265,6 +331,14 @@ export function AppShell() {
   const openThread = (id: string) => { setActiveThreadId(id); setView("chat"); setDrawerOpen(false); };
 
   if (loading) return <View style={{ flex: 1, backgroundColor: palette.background }} />;
+  if (!authToken || !authUser) {
+    return (
+      <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: palette.background }}>
+        <StatusBar style={settings.theme === "system" ? (systemColor === "dark" ? "light" : "dark") : settings.theme === "dark" ? "light" : "dark"} />
+        <AuthScreen palette={palette} onAuthSuccess={(t, u) => void handleAuthSuccess(t, u)} onLogin={loginUser} onSignup={signupUser} />
+      </SafeAreaView>
+    );
+  }
   return (
     <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: palette.background }}>
       <StatusBar style={settings.theme === "system" ? (systemColor === "dark" ? "light" : "dark") : settings.theme === "dark" ? "light" : "dark"} />
@@ -275,9 +349,9 @@ export function AppShell() {
         <IconButton icon="plus" label="Start a new conversation" palette={palette} onPress={handleNewConversation} />
       </View>
       <View style={{ flex: 1 }}>
-        {view === "chat" && <ChatScreen messages={activeThread.messages} palette={palette} answerSize={selectedAnswerSize} readingFont={settings.readingFont} reducedMotion={reducedMotion} input={input} setInput={(value) => { setInput(value); setValidation(""); }} onSend={(text) => void runAsk(text ?? input)} sending={sending} offline={offline} cooldownActive={cooldownActive} statusText={statusText} validation={validation} savedIds={savedIds} onSave={(message, question) => void saveAnswer(message, question)} onRetry={(question) => void runAsk(question, true)} latestAssistantId={latestAssistantId} dailyRemaining={dailyRemaining} />}
+        {view === "chat" && <ChatScreen messages={activeThread.messages} palette={palette} answerSize={selectedAnswerSize} readingFont={settings.readingFont} reducedMotion={reducedMotion} input={input} setInput={(value) => { setInput(value); setValidation(""); }} onSend={(text) => void runAsk(text ?? input)} sending={sending} offline={offline} cooldownActive={cooldownActive} statusText={statusText} validation={validation} savedIds={savedIds} onSave={(message, question) => void saveAnswer(message, question)} onRetry={(question) => void runAsk(question, true)} latestAssistantId={latestAssistantId} dailyRemaining={authUser.dailyRemaining} isUnlimited={authUser.isUnlimited} onOpenSettings={() => setView("settings")} />}
         {view === "saved" && <SavedScreen answers={saved} palette={palette} answerSize={selectedAnswerSize} readingFont={settings.readingFont} reducedMotion={reducedMotion} onRemove={(id) => void removeSaved(id)} />}
-        {view === "settings" && <SettingsScreen settings={settings} setSettings={updateSettings} draftUrl={draftUrl} setDraftUrl={setDraftUrl} draftPin={draftPin} setDraftPin={setDraftPin} palette={palette} healthMessage={settingsMessage} checking={checkingHealth} onTest={() => void handleTestConnection()} onSaveConnection={() => void saveConnection()} onClearHistory={clearHistory} onClearSaved={clearSaved} />}
+        {view === "settings" && <SettingsScreen settings={settings} setSettings={updateSettings} user={authUser} accessCode={accessCode} setAccessCode={setAccessCode} redeemMessage={redeemMessage} redeeming={redeeming} onRedeemCode={() => void handleRedeemCode()} onLogout={() => void handleLogout()} palette={palette} onClearHistory={clearHistory} onClearSaved={clearSaved} />}
       </View>
       <HistoryDrawer visible={drawerOpen} palette={palette} reducedMotion={reducedMotion} threads={threads} activeId={activeThreadId} onClose={() => setDrawerOpen(false)} onNew={handleNewConversation} onOpen={openThread} onDelete={deleteThread} onNavigate={(destination) => setView(destination)} />
     </SafeAreaView>

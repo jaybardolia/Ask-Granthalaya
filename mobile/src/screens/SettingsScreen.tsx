@@ -1,7 +1,7 @@
 import React from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
-import type { AppSettings, FontSizeChoice, ReadingFont, ThemeChoice } from "../types";
+import type { AppSettings, AuthUser, FontSizeChoice, ReadingFont, ThemeChoice } from "../types";
 import { fontFamilies, radii, spacing, type Palette } from "../theme";
 import { ActionButton } from "../components/ActionButton";
 
@@ -15,18 +15,17 @@ const readingFonts: { value: ReadingFont; label: string }[] = [
   { value: "sans", label: "Sans" }, { value: "serif", label: "Serif" },
 ];
 
-export function SettingsScreen({ settings, setSettings, draftUrl, setDraftUrl, draftPin, setDraftPin, palette, healthMessage, checking, onTest, onSaveConnection, onClearHistory, onClearSaved }: {
+export function SettingsScreen({ settings, setSettings, user, accessCode, setAccessCode, redeemMessage, redeeming, onRedeemCode, onLogout, palette, onClearHistory, onClearSaved }: {
   settings: AppSettings;
   setSettings: (settings: AppSettings) => void;
-  draftUrl: string;
-  setDraftUrl: (value: string) => void;
-  draftPin: string;
-  setDraftPin: (value: string) => void;
+  user: AuthUser;
+  accessCode: string;
+  setAccessCode: (value: string) => void;
+  redeemMessage: string;
+  redeeming: boolean;
+  onRedeemCode: () => void;
+  onLogout: () => void;
   palette: Palette;
-  healthMessage: string;
-  checking: boolean;
-  onTest: () => void;
-  onSaveConnection: () => void;
   onClearHistory: () => void;
   onClearSaved: () => void;
 }) {
@@ -40,16 +39,24 @@ export function SettingsScreen({ settings, setSettings, draftUrl, setDraftUrl, d
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingTop: spacing.xl, paddingBottom: spacing.xxxl }}>
       <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 27, fontWeight: "600" }}>Settings</Text>
-      {section("Connection", <>
-        <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 12, marginBottom: spacing.xs }}>Backend URL · HTTPS</Text>
-        <TextInput accessibilityLabel="Backend URL" value={draftUrl} onChangeText={setDraftUrl} keyboardType="url" autoCapitalize="none" autoCorrect={false} placeholder="https://ask-granthalaya.vercel.app" placeholderTextColor={palette.textSecondary} style={inputStyle} />
-        <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 12, marginTop: spacing.md, marginBottom: spacing.xs }}>Library PIN</Text>
-        <TextInput accessibilityLabel="Library PIN" value={draftPin} onChangeText={setDraftPin} secureTextEntry autoCapitalize="none" autoCorrect={false} placeholder="Add your PIN to ask" placeholderTextColor={palette.textSecondary} style={inputStyle} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md }}>
-          <ActionButton label={checking ? "Checking…" : "Test connection"} palette={palette} onPress={onTest} disabled={checking} />
-          <ActionButton label="Save connection" palette={palette} onPress={onSaveConnection} disabled={checking} selected />
+      {section("Account", <>
+        <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 16, fontWeight: "600" }}>@{user.username}</Text>
+        <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 13, marginTop: spacing.xs }}>
+          {user.isUnlimited ? "Unlimited access" : `30 messages / day${user.dailyRemaining !== null ? ` · ${user.dailyRemaining} left today` : ""}`}
+        </Text>
+        {!user.isUnlimited && (
+          <View style={{ marginTop: spacing.lg }}>
+            <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 12, marginBottom: spacing.xs }}>Unlock unlimited access</Text>
+            <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
+              <TextInput accessibilityLabel="Access code" value={accessCode} onChangeText={setAccessCode} autoCapitalize="none" autoCorrect={false} placeholder="Enter access code" placeholderTextColor={palette.textSecondary} style={[inputStyle, { flex: 1 }]} />
+              <ActionButton label={redeeming ? "Applying…" : "Apply"} palette={palette} onPress={onRedeemCode} disabled={redeeming || !accessCode.trim()} selected />
+            </View>
+            {redeemMessage ? <Text accessibilityLiveRegion="polite" style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 13, marginTop: spacing.sm }}>{redeemMessage}</Text> : null}
+          </View>
+        )}
+        <View style={{ marginTop: spacing.lg, alignItems: "flex-start" }}>
+          <ActionButton label="Log out" palette={palette} onPress={onLogout} />
         </View>
-        {healthMessage ? <Text accessibilityLiveRegion="polite" style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 13, marginTop: spacing.md }}>{healthMessage}</Text> : null}
       </>)}
       {section("Appearance", <>
         <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 13, marginBottom: spacing.sm }}>Theme</Text>

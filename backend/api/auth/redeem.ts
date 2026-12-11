@@ -1,0 +1,45 @@
+import crypto from "node:crypto";
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { applyCors, authenticateRequest } from "../../lib/auth.js";
+import { getDb } from "../../lib/rag.js";
+import { ensureUsersTable } from "../../lib/users.js";
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  applyCors(res);
+  if (req.method === "OPTIONS") return res.status(204).end();
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+  const auth = authenticateRequest(req, res);
+  if (!auth) return;
+  if (auth.type !== "user") {
+    return res.status(401).json({ error: "User session required." });
+  }
+
+  try {
+    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    const code = String(body.code || "").trim();
+    const expected = (process.env.UNLIMITED_ACCESS_CODE || "").trim();
+
+    if (!expected || !code) {
+      return res.status(400).json({ error: "Invalid access code." });
+    }
+
+    const a = Buffer.from(code, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return res.status(400).json({ error: "Invalid access code." });
+    }
+
+    await ensureUsersTable();
+    const db = getDb();
+    await db.execute({
+      sql: "UPDATE users SET is_unlimited = 1 WHERE id = ?",
+      args: [auth.userId],
+    });
+
+    return res.status(200).json({ ok: true, isUnlimited: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to redeem code";
+    return res.status(500).json({ error: message });
+  }
+}

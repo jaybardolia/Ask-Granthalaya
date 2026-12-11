@@ -33,7 +33,7 @@ function LoadingIndicator({ palette, reducedMotion }: { palette: Palette; reduce
   </View>;
 }
 
-export function ChatScreen({ messages, palette, answerSize, readingFont, reducedMotion, input, setInput, onSend, sending, offline, cooldownActive, statusText, validation, savedIds, onSave, onRetry, latestAssistantId }: {
+export function ChatScreen({ messages, palette, answerSize, readingFont, reducedMotion, input, setInput, onSend, sending, offline, cooldownActive, statusText, validation, savedIds, onSave, onRetry, latestAssistantId, dailyRemaining, isUnlimited, onOpenSettings }: {
   messages: ChatMessage[];
   palette: Palette;
   answerSize: number;
@@ -51,7 +51,9 @@ export function ChatScreen({ messages, palette, answerSize, readingFont, reduced
   onSave: (message: ChatMessage, question: string) => void;
   onRetry: (question: string) => void;
   latestAssistantId?: string;
-  dailyRemaining?: number;
+  dailyRemaining?: number | null;
+  isUnlimited?: boolean;
+  onOpenSettings?: () => void;
 }) {
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const insets = useSafeAreaInsets();
@@ -102,7 +104,14 @@ export function ChatScreen({ messages, palette, answerSize, readingFont, reduced
             {sending ? <ActivityIndicator size="small" color={palette.textSecondary} /> : <Feather name="arrow-up" size={19} color={offline || cooldownActive || !input.trim() ? palette.textSecondary : palette.surface} />}
           </Pressable>
         </View>
-        
+        {!isUnlimited && dailyRemaining === 0 && (
+          <Pressable accessibilityRole="button" onPress={onOpenSettings} style={{ marginTop: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}>
+            <Text style={{ color: palette.accent, fontFamily: fontFamilies.ui, fontSize: 12 }}>Daily limit of 30 messages reached. Tap to enter an access code in Settings.</Text>
+          </Pressable>
+        )}
+        {!isUnlimited && dailyRemaining !== null && dailyRemaining !== undefined && dailyRemaining > 0 && dailyRemaining <= 5 && (
+          <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 11, paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>{dailyRemaining} messages left today</Text>
+        )}
       </View>
     </KeyboardAvoidingView>
   );

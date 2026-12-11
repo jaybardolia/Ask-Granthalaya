@@ -1,5 +1,5 @@
-import { ASK_TIMEOUT_MS, HEALTH_TIMEOUT_MS, MAX_HISTORY_TURNS } from "./config";
-import { formatCategoryLabel, type CategoryOption, type ChatMessage, type SourceExcerpt } from "./types";
+import { ASK_TIMEOUT_MS, DEFAULT_API_BASE_URL, HEALTH_TIMEOUT_MS, MAX_HISTORY_TURNS } from "./config";
+import { formatCategoryLabel, type AuthUser, type CategoryOption, type ChatMessage, type SourceExcerpt } from "./types";
 
 export interface HealthResponse {
   ok: boolean;
@@ -13,17 +13,21 @@ export interface AskResponse {
   answer: string;
   sources: SourceExcerpt[];
   model: string;
+  dailyRemaining?: number | null;
+  isUnlimited?: boolean;
 }
 
 export class ApiError extends Error {
   status?: number;
+  code?: string;
   retryAfterMs?: number;
   timeout = false;
 
-  constructor(message: string, options?: { status?: number; retryAfterMs?: number; timeout?: boolean }) {
+  constructor(message: string, options?: { status?: number; code?: string; retryAfterMs?: number; timeout?: boolean }) {
     super(message);
     this.name = "ApiError";
     this.status = options?.status;
+    this.code = options?.code;
     this.retryAfterMs = options?.retryAfterMs;
     this.timeout = options?.timeout ?? false;
   }
@@ -129,22 +133,74 @@ function retryAfterMilliseconds(response: Response): number | undefined {
   return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
+function authHeadersFor(token: string): Record<string, string> {
+  return { "Content-Type": "application/json", Authorization: `Bearer ${token.trim()}` };
+}
+
+export async function signupUser(username: string, password: string): Promise<{ token: string; user: AuthUser }> {
+  const response = await fetchWithTimeout(`${DEFAULT_API_BASE_URL}/api/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  }, HEALTH_TIMEOUT_MS);
+  const data = objectValue(await responseJson(response));
+  if (!response.ok || typeof data?.token !== "string" || !objectValue(data?.user)) {
+    throw new ApiError(typeof data?.error === "string" ? data.error : "Could not create account.", { status: response.status });
+  }
+  return { token: data.token, user: data.user as unknown as AuthUser };
+}
+
+export async function loginUser(username: string, password: string): Promise<{ token: string; user: AuthUser }> {
+  const response = await fetchWithTimeout(`${DEFAULT_API_BASE_URL}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  }, HEALTH_TIMEOUT_MS);
+  const data = objectValue(await responseJson(response));
+  if (!response.ok || typeof data?.token !== "string" || !objectValue(data?.user)) {
+    throw new ApiError(typeof data?.error === "string" ? data.error : "Invalid username or password.", { status: response.status });
+  }
+  return { token: data.token, user: data.user as unknown as AuthUser };
+}
+
+export async function fetchMe(token: string): Promise<AuthUser> {
+  const response = await fetchWithTimeout(`${DEFAULT_API_BASE_URL}/api/auth/me`, {
+    method: "GET",
+    headers: authHeadersFor(token),
+  }, HEALTH_TIMEOUT_MS);
+  const data = objectValue(await responseJson(response));
+  if (!response.ok || !objectValue(data?.user)) {
+    throw new ApiError(typeof data?.error === "string" ? data.error : "Session expired.", { status: response.status });
+  }
+  return data!.user as unknown as AuthUser;
+}
+
+export async function redeemAccessCode(token: string, code: string): Promise<boolean> {
+  const response = await fetchWithTimeout(`${DEFAULT_API_BASE_URL}/api/auth/redeem`, {
+    method: "POST",
+    headers: authHeadersFor(token),
+    body: JSON.stringify({ code }),
+  }, HEALTH_TIMEOUT_MS);
+  const data = objectValue(await responseJson(response));
+  if (!response.ok) {
+    throw new ApiError(typeof data?.error === "string" ? data.error : "Invalid access code.", { status: response.status });
+  }
+  return data?.isUnlimited === true;
+}
+
 export async function askBackend(
-  baseUrl: string,
-  pin: string,
+  token: string,
   question: string,
   category: string,
   history: ChatMessage[]
 ): Promise<AskResponse> {
-  const clean = normalizeBaseUrl(baseUrl);
-  if (!clean) throw new ApiError("Add the secure library URL in Settings first.");
   const prior = history
     .filter((message) => message.includeInHistory !== false && message.kind !== "notice")
     .slice(-(MAX_HISTORY_TURNS * 2))
     .map((message) => ({ role: message.role, content: message.content }));
-  const response = await fetchWithTimeout(`${clean}/api/ask`, {
+  const response = await fetchWithTimeout(`${DEFAULT_API_BASE_URL}/api/ask`, {
     method: "POST",
-    headers: headersFor(pin),
+    headers: authHeadersFor(token),
     body: JSON.stringify({
       question,
       category: category === "ALL" ? undefined : category,
@@ -154,10 +210,13 @@ export async function askBackend(
 
   const data = objectValue(await responseJson(response));
   if (!response.ok) {
-    if (response.status === 401) throw new ApiError("Your PIN needs to be checked. Enter it again to continue.", { status: 401 });
+    if (response.status === 401) throw new ApiError("Your session expired. Please sign in again.", { status: 401 });
     if (response.status === 429) {
-      throw new ApiError("That is a lot of questions for now. Please try again in a little while.", {
+      const code = typeof data?.code === "string" ? data.code : undefined;
+      const msg = typeof data?.error === "string" ? data.error : "That is a lot of questions for now. Please try again in a little while.";
+      throw new ApiError(msg, {
         status: 429,
+        code,
         retryAfterMs: retryAfterMilliseconds(response),
       });
     }
@@ -170,5 +229,7 @@ export async function askBackend(
     answer: data.answer.trim(),
     sources: data.sources as SourceExcerpt[],
     model: typeof data.model === "string" ? data.model : "",
+    dailyRemaining: typeof data.dailyRemaining === "number" ? data.dailyRemaining : data.dailyRemaining === null ? null : undefined,
+    isUnlimited: typeof data.isUnlimited === "boolean" ? data.isUnlimited : undefined,
   };
 }

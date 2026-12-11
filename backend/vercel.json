@@ -1,1 +1,1 @@
-{"functions":{"api/*.ts":{"maxDuration":30}}}
+{"functions":{"api/ask.ts":{"maxDuration":30}}}

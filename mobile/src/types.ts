@@ -67,3 +67,10 @@ export function formatCategoryLabel(categoryId: string): string {
   if (match) return match.label;
   return categoryId.replace(/^\d+[_-]?/, "").replace(/[_-]+/g, " ").trim() || categoryId;
 }
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  isUnlimited: boolean;
+  dailyRemaining: number | null;
+}

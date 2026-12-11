@@ -169,3 +169,80 @@ export async function clearSavedAnswers(): Promise<boolean> {
     return false;
   }
 }
+
+const AUTH_TOKEN_KEY = "ask_granthalaya_auth_token_v1";
+const AUTH_USER_KEY = "ask_granthalaya_auth_user_v1";
+
+export async function loadAuth(): Promise<{ token: string; user: import("./types").AuthUser } | null> {
+  let token = "";
+  try {
+    token = (await SecureStore.getItemAsync(AUTH_TOKEN_KEY)) ?? "";
+  } catch {
+    token = (await AsyncStorage.getItem(AUTH_TOKEN_KEY).catch(() => "")) ?? "";
+  }
+  if (!token) return null;
+  try {
+    const rawUser = await AsyncStorage.getItem(AUTH_USER_KEY);
+    if (!rawUser) return null;
+    const user = JSON.parse(rawUser) as import("./types").AuthUser;
+    if (!user?.id || !user?.username) return null;
+    return { token, user };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAuth(token: string, user: import("./types").AuthUser): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
+  } catch {
+    await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
+  }
+  await AsyncStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+}
+
+export async function clearAuth(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(AUTH_TOKEN_KEY).catch(() => undefined),
+    AsyncStorage.removeItem(AUTH_TOKEN_KEY).catch(() => undefined),
+    AsyncStorage.removeItem(AUTH_USER_KEY).catch(() => undefined),
+  ]);
+}
+
+export async function loadUserThreads(userId: string): Promise<ConversationThread[]> {
+  try {
+    const raw = await AsyncStorage.getItem(`ask_granthalaya_threads_${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveUserThreads(userId: string, threads: ConversationThread[]): Promise<void> {
+  await AsyncStorage.setItem(`ask_granthalaya_threads_${userId}`, JSON.stringify(threads.slice(0, MAX_SAVED_CONVERSATIONS)));
+}
+
+export async function clearUserThreads(userId: string): Promise<void> {
+  await AsyncStorage.removeItem(`ask_granthalaya_threads_${userId}`);
+}
+
+export async function loadUserSavedAnswers(userId: string): Promise<SavedAnswer[]> {
+  try {
+    const raw = await AsyncStorage.getItem(`ask_granthalaya_saved_${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveUserSavedAnswers(userId: string, saved: SavedAnswer[]): Promise<void> {
+  await AsyncStorage.setItem(`ask_granthalaya_saved_${userId}`, JSON.stringify(saved));
+}
+
+export async function clearUserSavedAnswers(userId: string): Promise<void> {
+  await AsyncStorage.removeItem(`ask_granthalaya_saved_${userId}`);
+}
