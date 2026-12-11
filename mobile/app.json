@@ -45,6 +45,16 @@
         }
       ],
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "expo-navigation-bar": {
+        "enforceContrast": false,
+        "style": "light"
+      },
+      "eas": {
+        "projectId": "95170abc-93c6-40de-a30c-ec9684c40fae"
+      }
+    },
+    "owner": "jay_bardolia"
   }
 }
