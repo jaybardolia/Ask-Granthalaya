@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Palette } from "../theme";
 import { fontFamilies, iconSizes, motion, radii, spacing, touchTarget } from "../theme";
-import type { CategoryOption, ChatMessage, ReadingFont } from "../types";
-import { BottomSheet } from "../components/BottomSheet";
+import type { ChatMessage, ReadingFont } from "../types";
 import { MessageCard } from "../components/MessageCard";
-import { ActionButton } from "../components/ActionButton";
 
 const STARTER_PROMPTS = [
   "What is the Vijñāna Bhairava about?",
@@ -34,15 +33,12 @@ function LoadingIndicator({ palette, reducedMotion }: { palette: Palette; reduce
   </View>;
 }
 
-export function ChatScreen({ messages, palette, answerSize, readingFont, reducedMotion, categoryOptions, selectedCategory, onCategory, input, setInput, onSend, sending, offline, cooldownActive, statusText, validation, savedIds, onSave, onRetry, latestAssistantId, dailyRemaining }: {
+export function ChatScreen({ messages, palette, answerSize, readingFont, reducedMotion, input, setInput, onSend, sending, offline, cooldownActive, statusText, validation, savedIds, onSave, onRetry, latestAssistantId }: {
   messages: ChatMessage[];
   palette: Palette;
   answerSize: number;
   readingFont: ReadingFont;
   reducedMotion: boolean;
-  categoryOptions: CategoryOption[];
-  selectedCategory: string;
-  onCategory: (category: string) => void;
   input: string;
   setInput: (value: string) => void;
   onSend: (text?: string) => void;
@@ -55,11 +51,10 @@ export function ChatScreen({ messages, palette, answerSize, readingFont, reduced
   onSave: (message: ChatMessage, question: string) => void;
   onRetry: (question: string) => void;
   latestAssistantId?: string;
-  dailyRemaining: number;
+  dailyRemaining?: number;
 }) {
   const listRef = useRef<FlatList<ChatMessage>>(null);
-  const [categorySheet, setCategorySheet] = useState(false);
-  const currentCategory = categoryOptions.find((category) => category.id === selectedCategory) ?? categoryOptions[0] ?? { id: "ALL", label: "All texts" };
+  const insets = useSafeAreaInsets();
 
   const renderMessage = ({ item, index }: { item: ChatMessage; index: number }) => {
     const question = item.role === "assistant" ? [...messages.slice(0, index)].reverse().find((message) => message.role === "user")?.content ?? "" : "";
@@ -69,7 +64,7 @@ export function ChatScreen({ messages, palette, answerSize, readingFont, reduced
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={insets.top + 56}>
       {messages.length === 0 ? (
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: spacing.xl, paddingTop: spacing.xl, paddingBottom: spacing.lg, gap: spacing.md }} keyboardShouldPersistTaps="handled">
           <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 30, fontWeight: "600", textAlign: "center" }}>Granthalaya</Text>
@@ -100,27 +95,15 @@ export function ChatScreen({ messages, palette, answerSize, readingFont, reduced
       </View>}
 
       <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Choose category. Current: ${currentCategory.label}`} onPress={() => setCategorySheet(true)} style={{ minHeight: touchTarget, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: palette.surfaceMuted, marginBottom: spacing.sm }}>
-          <Feather name="layers" size={14} color={palette.textSecondary} />
-          <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 13 }}>{currentCategory.label}</Text>
-          <Feather name="chevron-down" size={14} color={palette.textSecondary} />
-        </Pressable>
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, padding: spacing.sm, minHeight: 60, borderRadius: radii.composer, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, shadowColor: "#000000", shadowOpacity: 0.035, shadowRadius: spacing.sm, shadowOffset: { width: 0, height: 2 }, elevation: 1 }}>
           <TextInput accessibilityLabel="Question about the library" value={input} onChangeText={setInput} placeholder="Ask the library…" placeholderTextColor={palette.textSecondary} multiline maxLength={500} editable={!offline && !sending} textAlignVertical="top" style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm, color: palette.text, fontFamily: fontFamilies.ui, fontSize: 15, lineHeight: 21 }} />
           {input.length >= 440 && <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 10, alignSelf: "center" }}>{input.trim().length}/500</Text>}
-          <Pressable accessibilityRole="button" accessibilityLabel={sending ? "Sending question" : "Send question"} onPress={() => onSend()} disabled={sending || offline || cooldownActive || dailyRemaining <= 0 || !input.trim()} style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radii.pill, alignItems: "center", justifyContent: "center", backgroundColor: sending || offline || cooldownActive || dailyRemaining <= 0 || !input.trim() ? palette.surfaceMuted : palette.accent, opacity: pressed ? 0.82 : 1 })}>
-            {sending ? <ActivityIndicator size="small" color={palette.textSecondary} /> : <Feather name="arrow-up" size={19} color={offline || cooldownActive || dailyRemaining <= 0 || !input.trim() ? palette.textSecondary : palette.surface} />}
+          <Pressable accessibilityRole="button" accessibilityLabel={sending ? "Sending question" : "Send question"} onPress={() => onSend()} disabled={sending || offline || cooldownActive || !input.trim()} style={({ pressed }) => ({ width: 44, height: 44, borderRadius: radii.pill, alignItems: "center", justifyContent: "center", backgroundColor: sending || offline || cooldownActive || !input.trim() ? palette.surfaceMuted : palette.accent, opacity: pressed ? 0.82 : 1 })}>
+            {sending ? <ActivityIndicator size="small" color={palette.textSecondary} /> : <Feather name="arrow-up" size={19} color={offline || cooldownActive || !input.trim() ? palette.textSecondary : palette.surface} />}
           </Pressable>
         </View>
-        {dailyRemaining <= 3 && <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 11, paddingHorizontal: spacing.md, paddingTop: spacing.xs }}>{dailyRemaining} questions remaining today</Text>}
+        
       </View>
-
-      <BottomSheet visible={categorySheet} onClose={() => setCategorySheet(false)} palette={palette} reducedMotion={reducedMotion} title="Choose a library section">
-        <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.xl }}>
-          {categoryOptions.map((category) => <ActionButton key={category.id} label={category.label} palette={palette} selected={category.id === selectedCategory} onPress={() => { onCategory(category.id); setCategorySheet(false); }} style={{ justifyContent: "flex-start", marginBottom: spacing.sm, borderRadius: radii.small }} />)}
-          {categoryOptions.length === 0 && <Text style={{ color: palette.textSecondary, fontFamily: fontFamilies.ui, fontSize: 14, paddingBottom: spacing.xl }}>Categories are unavailable right now. You can still ask across all texts.</Text>}
-        </ScrollView>
-      </BottomSheet>
     </KeyboardAvoidingView>
   );
 }

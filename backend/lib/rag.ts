@@ -70,14 +70,26 @@ function buildSafeFtsQuery(question: string, operator: "AND" | "OR" = "OR"): str
   return tokens.map((t) => `"${t.replace(/"/g, "")}"`).join(` ${operator} `);
 }
 
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    const retryable = /\b(429|500|502|503|504)\b|timeout|timed out|network|fetch failed|econnreset|socket/i.test(msg);
+    if (!retryable) throw err;
+    await new Promise((r) => setTimeout(r, 1000));
+    return await fn();
+  }
+}
+
 function buildRetrievalQuery(question: string, history: ChatTurn[] = []): string {
   const trimmed = question.trim();
   const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
-  const referential = /\b(in detail|explain more|full|elaborate|this|it|above|more|that|them|those)\b/i.test(trimmed);
-  if (wordCount <= 10 || referential) {
+  const referential = /\b(some|more|examples?|detail|elaborate|full|list them|this|it|that|them|those|above)\b/i.test(trimmed);
+  if (wordCount <= 5 || referential) {
     const lastUserTurn = [...history].reverse().find((t) => t.role === "user" && t.content.trim());
     if (lastUserTurn) {
-      return `${lastUserTurn.content.trim()} — ${trimmed}`;
+      return `${lastUserTurn.content.trim()} ${trimmed}`;
     }
   }
   return trimmed;
@@ -93,21 +105,24 @@ async function retrieveHybridChunks(
   if (!accountId || !apiToken) {
     throw new Error("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN must be configured.");
   }
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/baai/bge-m3`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ text: [question] }),
+  const response = await withRetry(async () => {
+    const r = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/baai/bge-m3`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: [question] }),
+      }
+    );
+    if (!r.ok) {
+      const message = await r.text();
+      throw new Error(`Cloudflare query embedding failed (${r.status}): ${message.slice(0, 400)}`);
     }
-  );
-  if (!response.ok) {
-    const message = await response.text();
-    throw new Error(`Cloudflare query embedding failed (${response.status}): ${message.slice(0, 400)}`);
-  }
+    return r;
+  });
   const embResp = (await response.json()) as { result?: { data?: number[][] } };
   const vectorValues = embResp.result?.data?.[0];
   if (!vectorValues || vectorValues.length !== 1024) {
@@ -133,7 +148,7 @@ async function retrieveHybridChunks(
     `;
 
   const vectorArgs = hasCat ? [vecString, candidatePool, category!] : [vecString, candidatePool];
-  const vecRes = await db.execute({ sql: vectorSql, args: vectorArgs });
+  const vecRes = await withRetry(() => db.execute({ sql: vectorSql, args: vectorArgs }));
 
   const runFts = async (ftsQuery: string): Promise<RawChunk[]> => {
     if (!ftsQuery) return [];
@@ -155,10 +170,12 @@ async function retrieveHybridChunks(
         LIMIT 12
       `;
     try {
-      const ftsRes = await db.execute({
-        sql: ftsSql,
-        args: hasCat ? [ftsQuery, category!] : [ftsQuery],
-      });
+      const ftsRes = await withRetry(() =>
+        db.execute({
+          sql: ftsSql,
+          args: hasCat ? [ftsQuery, category!] : [ftsQuery],
+        })
+      );
       return ftsRes.rows.map(mapRow);
     } catch {
       return [];
@@ -220,20 +237,23 @@ function mapRow(row: Record<string, unknown>): RawChunk {
 
 function cleanAnswerText(raw: string): string {
   let text = raw
-    // Strip backticked `[...]` or double-bracketed `[[...]]` or `[Source ...]` / `[Title — Section]`
+    // Strip backticked `[...]` or double-bracketed `[[...]]` or `[Source ...]` / `[Title — Section]` or `[Title (Author)]`
     .replace(/`\[[^\]]+\]`/g, "")
     .replace(/\[\[[^\]]+\]\]/g, "")
     .replace(/\[(?:Source\s*\d*[^\]]*|[^\]]{4,}\s*[—–-]\s*[^\]]+)\]/gi, "")
+    .replace(/\[[A-Za-z0-9][^\]\n]{8,}\([^\]]+\)\]/g, "")
     // Normalize spaces before punctuation and collapse extra spaces
     .replace(/[ \t]+([.,;:!?])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
 
-  // Move guru disclaimer to the very end if it appears mid-response
+  // Move guru disclaimer to the very end if it appears mid-response (or strip if not-found)
   const disclaimerRe = /\s*Please check pronunciation and practice against the original text or with your guru\.?/gi;
   if (disclaimerRe.test(text)) {
     text = text.replace(disclaimerRe, "").trim();
-    text = `${text}\n\nPlease check pronunciation and practice against the original text or with your guru.`;
+    if (!text.toLowerCase().startsWith("i don't find this in your library")) {
+      text = `${text}\n\nPlease check pronunciation and practice against the original text or with your guru.`;
+    }
   }
 
   return text;
@@ -278,15 +298,17 @@ export async function askGranthalaya(
     `\nUSER QUESTION:\n${question}`,
   ].filter(Boolean);
 
-  const response = await ai.models.generateContent({
-    model: chatModel,
-    contents: promptParts.join("\n\n"),
-    config: {
-      systemInstruction: SYSTEM_PROMPT,
-      temperature: 0.3,
-      maxOutputTokens: 2500,
-    },
-  });
+  const response = await withRetry(() =>
+    ai.models.generateContent({
+      model: chatModel,
+      contents: promptParts.join("\n\n"),
+      config: {
+        systemInstruction: SYSTEM_PROMPT,
+        temperature: 0.3,
+        maxOutputTokens: 2500,
+      },
+    })
+  );
 
   let answer = cleanAnswerText((response.text || "").trim()) || "I don't find this in your library.";
 

@@ -24,7 +24,12 @@ def parse_questions(md_path: Path) -> list[tuple[int, str]]:
         if m:
             num = int(m.group(1))
             q = m.group(2).strip()
-            q = re.sub(r"\s*\*\([^)]*\)\*\s*$", "", q).strip()
+            q = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", q)
+            q = re.sub(r"\*{1,2}([^*]+)\*{1,2}", r"\1", q)
+            q = re.sub(r"\s*\*\([^)]*\)\*\s*$", "", q)
+            q = re.sub(r"\s*\((?:`r/[^`]+`|Quora|Hinduism Stack Exchange|Source inspiration:[^)]+)\)\s*$", "", q, flags=re.IGNORECASE).strip()
+            if q.lower().startswith("common recurring") or len(q) < 6:
+                continue
             questions.append((num, q))
     return questions
 
@@ -75,7 +80,19 @@ def main() -> int:
                     time.sleep(20)
                     t0 = time.perf_counter()
                     resp = client.post(args.api, json={"question": q}, headers=headers)
+                elif resp.status_code >= 500:
+                    print(f"  [{resp.status_code}] Server error -> sleeping 2s and retrying once...", flush=True)
+                    time.sleep(2)
+                    t0 = time.perf_counter()
+                    resp = client.post(args.api, json={"question": q}, headers=headers)
                 resp.raise_for_status()
+            except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectTimeout) as exc:
+                print(f"  [{type(exc).__name__}] -> sleeping 2s and retrying once...", flush=True)
+                time.sleep(2)
+                t0 = time.perf_counter()
+                resp = client.post(args.api, json={"question": q}, headers=headers)
+                resp.raise_for_status()
+            try:
                 elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 latencies.append(elapsed_ms)
                 data = resp.json()

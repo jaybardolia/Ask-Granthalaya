@@ -71,7 +71,7 @@ export function HistoryDrawer({ visible, palette, reducedMotion, threads, active
       <View style={{ flex: 1, flexDirection: "row" }}>
         <Animated.View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: palette.overlay, opacity: backdrop }} />
         <Pressable accessibilityRole="button" accessibilityLabel="Close history drawer" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
-        <Animated.View style={{ width: Math.min(width * 0.86, 360), backgroundColor: palette.surface, borderRightWidth: 1, borderRightColor: palette.border, paddingTop: insets.top + spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.md, transform: [{ translateX: slide }] }}>
+        <Animated.View style={{ width: Math.min(width * 0.86, 360), backgroundColor: palette.surface, borderRightWidth: 1, borderRightColor: palette.border, paddingTop: insets.top + spacing.md, paddingHorizontal: spacing.lg, paddingBottom: Math.max(insets.bottom, spacing.md), transform: [{ translateX: slide }] }}>
           <Pressable accessibilityRole="button" accessibilityLabel="Start a new conversation" onPress={onNew} style={{ minHeight: 52, flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: radii.card, backgroundColor: palette.surfaceMuted, paddingHorizontal: spacing.lg }}>
             <Feather name="plus" size={18} color={palette.accent} />
             <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 15, fontWeight: "600" }}>New conversation</Text>

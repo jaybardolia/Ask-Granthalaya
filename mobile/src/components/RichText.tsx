@@ -27,8 +27,6 @@ function scriptRuns(
         key={`${keyPrefix}-${index}`}
         style={{
           fontFamily: readingFamily(font, devanagari, bold, italic),
-          fontWeight: bold ? "700" : "400",
-          fontStyle: italic ? "italic" : "normal",
         }}
       >
         {piece}
@@ -147,8 +145,9 @@ export function RichText({ text, color, fontSize, selectable = false, style, rea
     if (bulletMatch || numMatch) {
       const marker = bulletMatch ? "•" : numMatch![1];
       const itemText = bulletMatch ? bulletMatch[1] : numMatch![2];
+      const indent = Math.min(Math.floor((line.match(/^(\s*)/)?.[1].length ?? 0) / 2), 2);
       blocks.push(
-        <View key={`li-${i}`} style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: fontSize * 0.35, paddingLeft: fontSize * 0.25 }}>
+        <View key={`li-${i}`} style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: fontSize * 0.35, paddingLeft: fontSize * 0.25 + indent * fontSize * 0.9 }}>
           <Text style={[{ color, fontSize, lineHeight: fontSize * 1.65, width: bulletMatch ? fontSize * 0.9 : fontSize * 1.5, fontFamily: readingFamily(readingFont, false, true, false) }, style]}>
             {marker}
           </Text>

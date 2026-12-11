@@ -114,7 +114,7 @@ export async function fetchCategories(baseUrl: string, pin: string): Promise<Cat
     const record = objectValue(item);
     if (!record) continue;
     const id = typeof record.id === "string" ? record.id : typeof record.name === "string" ? record.name : "";
-    const label = typeof record.label === "string" ? record.label : typeof record.name === "string" ? record.name : id;
+    const label = typeof record.label === "string" ? record.label : formatCategoryLabel(id);
     if (id.trim() && label.trim()) parsed.push({ id, label });
   }
   return parsed.filter((item, index) => item.id !== "ALL" && parsed.findIndex((other) => other.id === item.id) === index);

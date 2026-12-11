@@ -147,7 +147,11 @@ export function AppShell() {
 
   const addNotice = (threadId: string, content: string, retryQuestion?: string, baseMessages?: ChatMessage[]) => {
     const notice: ChatMessage = { id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, role: "assistant", content, kind: "notice", includeInHistory: false, retryQuestion, createdAt: Date.now() };
-    persistThreads(threads.map((thread) => thread.id === threadId ? { ...thread, updatedAt: Date.now(), messages: [...(baseMessages ?? thread.messages), notice] } : thread));
+    setThreads((prev) => {
+      const next = prev.map((thread) => thread.id === threadId ? { ...thread, updatedAt: Date.now(), messages: [...(baseMessages ?? thread.messages), notice] } : thread).slice(0, 100);
+      void saveThreads(next);
+      return next;
+    });
     setLatestAssistantId(notice.id);
   };
 
@@ -158,7 +162,7 @@ export function AppShell() {
       if (issue) { setValidation(issue); return; }
       if (offline) { setLastStatus("Reconnect to the internet before asking."); return; }
       if (sending) return;
-      if (dailyCount >= DAILY_QUESTION_LIMIT) { setValidation("You have reached today’s gentle limit. Please return tomorrow."); return; }
+      // Daily question limit removed
       if (cooldownActive) { setLastStatus("Please wait a moment."); return; }
       const previousQuestion = [...activeThread.messages].reverse().find((message) => message.role === "user" && message.includeInHistory !== false);
       if (previousQuestion?.content.trim() === question) { setValidation("That was your last question. Give it a little time before asking it again."); return; }
@@ -180,7 +184,7 @@ export function AppShell() {
     setValidation("");
     setLastStatus("");
     try {
-      const result = await askBackend(settings.apiBaseUrl, settings.accessPin, question, settings.selectedCategory, requestThreadMessages);
+      const result = await askBackend(settings.apiBaseUrl, settings.accessPin, question, "ALL", requestThreadMessages);
       if (!retry) {
         setDailyCount((count) => count + 1);
         await incrementDailyQuestionCount();
@@ -271,7 +275,7 @@ export function AppShell() {
         <IconButton icon="plus" label="Start a new conversation" palette={palette} onPress={handleNewConversation} />
       </View>
       <View style={{ flex: 1 }}>
-        {view === "chat" && <ChatScreen messages={activeThread.messages} palette={palette} answerSize={selectedAnswerSize} readingFont={settings.readingFont} reducedMotion={reducedMotion} categoryOptions={categoryOptions} selectedCategory={settings.selectedCategory} onCategory={onCategory} input={input} setInput={(value) => { setInput(value); setValidation(""); }} onSend={(text) => void runAsk(text ?? input)} sending={sending} offline={offline} cooldownActive={cooldownActive} statusText={statusText} validation={validation} savedIds={savedIds} onSave={(message, question) => void saveAnswer(message, question)} onRetry={(question) => void runAsk(question, true)} latestAssistantId={latestAssistantId} dailyRemaining={dailyRemaining} />}
+        {view === "chat" && <ChatScreen messages={activeThread.messages} palette={palette} answerSize={selectedAnswerSize} readingFont={settings.readingFont} reducedMotion={reducedMotion} input={input} setInput={(value) => { setInput(value); setValidation(""); }} onSend={(text) => void runAsk(text ?? input)} sending={sending} offline={offline} cooldownActive={cooldownActive} statusText={statusText} validation={validation} savedIds={savedIds} onSave={(message, question) => void saveAnswer(message, question)} onRetry={(question) => void runAsk(question, true)} latestAssistantId={latestAssistantId} dailyRemaining={dailyRemaining} />}
         {view === "saved" && <SavedScreen answers={saved} palette={palette} answerSize={selectedAnswerSize} readingFont={settings.readingFont} reducedMotion={reducedMotion} onRemove={(id) => void removeSaved(id)} />}
         {view === "settings" && <SettingsScreen settings={settings} setSettings={updateSettings} draftUrl={draftUrl} setDraftUrl={setDraftUrl} draftPin={draftPin} setDraftPin={setDraftPin} palette={palette} healthMessage={settingsMessage} checking={checkingHealth} onTest={() => void handleTestConnection()} onSaveConnection={() => void saveConnection()} onClearHistory={clearHistory} onClearSaved={clearSaved} />}
       </View>
