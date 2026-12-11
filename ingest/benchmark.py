@@ -24,6 +24,7 @@ def parse_questions(md_path: Path) -> list[tuple[int, str]]:
         if m:
             num = int(m.group(1))
             q = m.group(2).strip()
+            q = re.sub(r"\s*\*\([^)]*\)\*\s*$", "", q).strip()
             questions.append((num, q))
     return questions
 
@@ -62,24 +63,37 @@ def main() -> int:
         "",
     ]
 
+    latencies: list[int] = []
     with httpx.Client(timeout=60.0) as client:
         for num, q in questions:
             print(f"[{num}/{len(questions)}] {q[:80]}...", flush=True)
+            t0 = time.perf_counter()
             try:
                 resp = client.post(args.api, json={"question": q}, headers=headers)
+                if resp.status_code == 429:
+                    print("  [429] Rate limited -> sleeping 20s and retrying once...", flush=True)
+                    time.sleep(20)
+                    t0 = time.perf_counter()
+                    resp = client.post(args.api, json={"question": q}, headers=headers)
                 resp.raise_for_status()
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
+                latencies.append(elapsed_ms)
                 data = resp.json()
                 answer = data.get("answer", "").strip()
                 sources = data.get("sources", [])
                 src_list = ", ".join(f"{s.get('book_title')} ({s.get('category')})" for s in sources)
+                print(f"  -> {elapsed_ms}ms | {len(sources)} sources", flush=True)
             except Exception as exc:
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 answer = f"[ERROR] {exc}"
                 src_list = "None"
+                print(f"  -> ERROR ({elapsed_ms}ms): {exc}", flush=True)
 
             report_lines += [
                 f"## Q{num}",
                 f"**Question:** {q}",
                 "",
+                f"**Latency:** {elapsed_ms} ms",
                 f"**Sources:** {src_list or 'None'}",
                 "",
                 answer,
@@ -88,6 +102,10 @@ def main() -> int:
                 "",
             ]
             time.sleep(args.sleep)
+
+    if latencies:
+        avg_ms = int(sum(latencies) / len(latencies))
+        report_lines.insert(4, f"- Average latency: {avg_ms} ms ({len(latencies)}/{len(questions)} succeeded)")
 
     args.out.write_text("\n".join(report_lines), encoding="utf-8")
     print(f"Saved report to {args.out}")

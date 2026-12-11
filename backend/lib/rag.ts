@@ -218,6 +218,27 @@ function mapRow(row: Record<string, unknown>): RawChunk {
   };
 }
 
+function cleanAnswerText(raw: string): string {
+  let text = raw
+    // Strip backticked `[...]` or double-bracketed `[[...]]` or `[Source ...]` / `[Title — Section]`
+    .replace(/`\[[^\]]+\]`/g, "")
+    .replace(/\[\[[^\]]+\]\]/g, "")
+    .replace(/\[(?:Source\s*\d*[^\]]*|[^\]]{4,}\s*[—–-]\s*[^\]]+)\]/gi, "")
+    // Normalize spaces before punctuation and collapse extra spaces
+    .replace(/[ \t]+([.,;:!?])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+
+  // Move guru disclaimer to the very end if it appears mid-response
+  const disclaimerRe = /\s*Please check pronunciation and practice against the original text or with your guru\.?/gi;
+  if (disclaimerRe.test(text)) {
+    text = text.replace(disclaimerRe, "").trim();
+    text = `${text}\n\nPlease check pronunciation and practice against the original text or with your guru.`;
+  }
+
+  return text;
+}
+
 export async function askGranthalaya(
   question: string,
   category?: string,
@@ -267,7 +288,7 @@ export async function askGranthalaya(
     },
   });
 
-  let answer = (response.text || "").trim() || "I don't find this in your library.";
+  let answer = cleanAnswerText((response.text || "").trim()) || "I don't find this in your library.";
 
   if (answer === "OFF_TOPIC") {
     return {
