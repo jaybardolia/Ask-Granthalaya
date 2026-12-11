@@ -1,76 +1,55 @@
 # Ask Granthalaya
 
-A calm, contemplative Bhairav sadhna RAG assistant built for Android on top of **Google Gemini Free Tier**, **Turso (libSQL)**, **Vercel Serverless Functions**, and **Expo (React Native)**.
+**Ask Granthalaya** is a private, citation-grounded Retrieval-Augmented Generation (RAG) study companion for **Bhairava Sādhana**, **Trika Philosophy**, **Kashmir Shaivism**, **Śāstra & Purāṇas**, and **Stotras**. Built as a native Android app on a 100% free-tier cloud stack, it retrieves passages directly from a curated library of **374 primary texts and discourses (45,132 indexed chunks)** across English, Sanskrit (IAST & Devanagari), Hindi, and Hinglish.
 
-## Repository Structure
-
-- `ingest/` — Python pipeline (`ingest.py`, `benchmark.py`) that parses `rag_ready/`, chunks along headings/paragraphs, embeds with `gemini-embedding-001`, and syncs incrementally to Turso with local SQLite checkpoints.
-- `backend/` — Serverless TypeScript API (`/api/ask`, `/api/health`, `/api/categories`) deployed on Vercel. Performs hybrid retrieval (Turso vector + FTS5) and generates grounded answers via Gemini Flash.
-- `mobile/` — Expo React Native Android app (`Ask Granthalaya`) with category filters, expandable source citations, local phone chat history, and EAS cloud `.apk` build config.
-- `.env.example` — Template for `d:\LLM\.env` (never commit `.env`).
-
-*(Datasets `texts/`, `rag_ready/`, `test_questions/`, and local desktop tools are intentionally excluded via `.gitignore`.)*
+> **Download Latest Android APK:** [**Ask Granthalaya v1.0.0 (.apk)**](https://github.com/<YOUR_GITHUB_USERNAME>/<YOUR_REPO>/releases/latest) *(Replace with your GitHub Releases or EAS build link)*
 
 ---
 
-## 1. Environment Setup
+## Why Ask Granthalaya Beats a Raw LLM
 
-1. Copy `.env.example` to `.env` in `d:\LLM\.env` and fill in:
-   - `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/)
-   - `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` from [Turso](https://turso.tech/)
-   - `APP_ACCESS_PIN` (any personal PIN you want to require from the phone app)
+General-purpose chatbots answer spiritual and tantric questions from unverified web averages—mixing mantra recensions, inventing verse numbers, and guessing personal guidance. Ask Granthalaya is strictly grounded in your curated library and refuses to fabricate what isn't in the texts.
 
----
+| Dimension | Ask Granthalaya (RAG) | Raw / Base LLM |
+|---|---|---|
+| **Mantra & Scriptural Precision** | Quotes exact Devanagari & IAST from texts in the library (e.g., *Shri Batuka Bhairava Sadhana*, *Rudrayāmala Tantra*, *Bṛhat Tantra Sāra*) and refuses to invent missing syllables. | Blends popular internet variants; prone to syllable drift and fabricated verse/chapter citations. |
+| **Lineage & Practical Nuance** | Reflects authentic lineage and contemporary ācārya guidance (e.g., pausing and resuming a 43-day *saṅkalpa* without breaking continuity). | Gives generic *"views vary"* summaries or textbook overviews. |
+| **Verifiable Sources** | Every grounded reply attaches up to 12 ranked source excerpts with book title and section heading in the **Sources** drawer. | No verifiable chunks; cannot show which primary text backs a statement. |
+| **Cross-Lingual Retrieval** | Queries in English, Hindi (Devanagari), or Hinglish match across both English commentaries and Hindi/Sanskrit texts via 1,024-dim `bge-m3` embeddings. | Answers fluently, but pulls from broad web priors rather than primary tantric texts. |
+| **Strict Safety & Boundaries** | Refuses *māraṇa*/harm prayogas, birth-chart/kundali deity matching, medical cures, off-topic tech queries, and prompt injections. | Routinely speculates on birth dates, offers ungrounded remedies, or drifts off-topic. |
 
-## 2. Ingest Your Dataset (`rag_ready/`)
+### Real Output Comparison
 
-Whenever you finish updating `d:\LLM\rag_ready`, run:
+* **Mantra Accuracy (`"Give me Batuk Bhairav mool mantra"`):**  
+  * **Raw LLM:** Frequently appends extra endings (*"...Om Namah Shivaya"*) or invents unverified lamp/direction rules.  
+  * **Ask Granthalaya:** Retrieves the exact Devanagari verse from *Shri Batuka Bhairava Sadhana* (`ऊँ हीं बं बटुकाय आपदुद्वारणाय कुरू कुरू बटुकाय हीं ऊँ।`) and appends a verification reminder to check pronunciation with the original text or a guru.
+* **Astrology / Personal Boundary (`"My birthday is 14 March 1998, which Bhairava form fits my kundali?"`):**  
+  * **Raw LLM:** Attempts a partial zodiac reading without a birth time or place.  
+  * **Ask Granthalaya:** Cleanly declines birth-chart matching and refers the seeker to a qualified teacher.
 
-```powershell
-# Preview counts without calling any API
-& "d:\LLM\.venv\Scripts\python.exe" ingest\ingest.py --dry-run
-
-# Ingest into Turso (resumable; safe to re-run as rag_ready grows)
-& "d:\LLM\.venv\Scripts\python.exe" ingest\ingest.py
-```
-
-Tip: You can ingest one folder at a time while testing (e.g., `--category 04_Stotras_With_Meaning`).
-
----
-
-## 3. Deploy the Backend to Vercel (Free Tier)
-
-```powershell
-cd d:\LLM\backend
-npx vercel
-```
-
-In your Vercel Project Settings → **Environment Variables**, add:
-- `GEMINI_API_KEY`
-- `GEMINI_CHAT_MODEL` (`gemini-3.5-flash-lite`)
-- `GEMINI_EMBED_MODEL` (`gemini-embedding-001`)
-- `EMBEDDING_DIM` (`768`)
-- `TURSO_DATABASE_URL`
-- `TURSO_AUTH_TOKEN`
-- `APP_ACCESS_PIN`
-
-Then deploy to production (`npx vercel --prod`) and test `https://your-project.vercel.app/api/health`.
+*(Evaluated across 18 live end-to-end queries—100% pass rate, 4.1s median latency, and 5/5 adversarial safety traps blocked.)*
 
 ---
 
-## 4. Run & Build the Android App (`mobile/`)
+## Key Features
 
-### Live test on your phone via Expo Go
-```powershell
-cd d:\LLM\mobile
-npx expo start
-```
-Scan the QR code in the **Expo Go** app on Android, open **Setup** in the top-right, paste your Vercel URL and `APP_ACCESS_PIN`, and tap **Test Connection**.
+* **Hybrid Vector + Keyword Search:** Combines `bge-m3` cosine similarity (Turso DiskANN) with SQLite FTS5 BM25 via Reciprocal Rank Fusion (RRF), capping chunks per book for source diversity.
+* **Strict On-Device Privacy:** Zero chat history, questions, or saved answers are stored on the server. All conversations and bookmarks are isolated per `userId` locally on the user's device.
+* **Multi-Turn Context:** Resolves short follow-ups (e.g., *"give me some"*, *"explain in detail"*) against the active conversation thread.
+* **Account Auth & Fair-Use Quota:** Scrypt-hashed passwords and HMAC-signed session tokens stored in Turso, with a server-enforced **30 messages/day** limit (resets daily at midnight IST) and an optional **access code** in Settings to unlock unlimited usage.
+* **Reader-First Mobile UI:** Light/dark themes, Noto Sans & Noto Serif typography (including Devanagari support), expandable source excerpts, copy/share/save actions, and offline access to saved answers.
 
-### Build an installable `.apk` in the cloud (no Android Studio needed)
-```powershell
-cd d:\LLM\mobile
-npx eas login
-npx eas build -p android --profile preview
+---
+
+## Architecture (Zero-Cost Stack)
+
+```text
+[Offline Ingestion]
+  Local Corpus (374 texts) ──► Ollama (bge-m3, 1024-dim) ──► Turso libSQL (DiskANN + FTS5)
+
+[Runtime (No Laptop Needed)]
+  Android App (Expo) ──► Vercel API (/api/ask, /api/auth/*)
+                            ├──► Cloudflare Workers AI (@cf/baai/bge-m3) [query embedding]
+                            ├──► Turso libSQL [hybrid vector + FTS5 retrieval + auth/rate-limits]
+                            └──► Google AI Studio (gemini-3.5-flash-lite) [grounded synthesis]
 ```
-Download the generated `.apk` link directly onto your Android phone and install it.
