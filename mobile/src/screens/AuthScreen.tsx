@@ -39,7 +39,7 @@ export function AuthScreen({
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.background }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: palette.background }} behavior="padding">
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", paddingHorizontal: spacing.xl, paddingVertical: spacing.xxl }} keyboardShouldPersistTaps="handled">
         <View style={{ width: "100%", maxWidth: 420, alignSelf: "center" }}>
           <Text style={{ color: palette.text, fontFamily: fontFamilies.ui, fontSize: 32, fontWeight: "600", textAlign: "center" }}>Granthalaya</Text>
@@ -71,6 +71,7 @@ export function AuthScreen({
             onChangeText={setUsername}
             autoCapitalize="none"
             autoCorrect={false}
+            maxLength={30}
             placeholder="e.g. seeker_108"
             placeholderTextColor={palette.textSecondary}
             style={{ minHeight: touchTarget, borderRadius: radii.card, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, paddingHorizontal: spacing.md, color: palette.text, fontFamily: fontFamilies.ui, fontSize: 15, marginBottom: spacing.md }}
@@ -82,6 +83,7 @@ export function AuthScreen({
             value={password}
             onChangeText={setPassword}
             secureTextEntry
+            maxLength={128}
             placeholder={mode === "signup" ? "At least 6 characters" : "Enter your password"}
             placeholderTextColor={palette.textSecondary}
             style={{ minHeight: touchTarget, borderRadius: radii.card, borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, paddingHorizontal: spacing.md, color: palette.text, fontFamily: fontFamilies.ui, fontSize: 15, marginBottom: spacing.md }}

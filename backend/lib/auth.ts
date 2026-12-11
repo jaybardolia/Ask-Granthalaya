@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { verifySessionToken } from "./users.js";
 
@@ -9,6 +10,15 @@ export function applyCors(res: VercelResponse): void {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-app-pin");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export function authenticateRequest(req: VercelRequest, res: VercelResponse): AuthContext | null {
@@ -27,7 +37,7 @@ export function authenticateRequest(req: VercelRequest, res: VercelResponse): Au
   const expected = (process.env.APP_ACCESS_PIN || "").trim();
   const rawPin = req.headers["x-app-pin"];
   const providedPin = (Array.isArray(rawPin) ? rawPin[0] : rawPin || "").trim();
-  if (!expected || providedPin === expected) {
+  if (expected.length > 0 && providedPin.length > 0 && safeEqual(providedPin, expected)) {
     return { type: "admin" };
   }
 

@@ -1,7 +1,10 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { applyCors } from "../../lib/auth.js";
 import { getDb } from "../../lib/rag.js";
+import { enforceRateLimit, getClientIpHash } from "../../lib/rateLimit.js";
 import { DAILY_LIMIT, ensureUsersTable, getTodayIstDate, normalizeUsername, signSessionToken, verifyPassword } from "../../lib/users.js";
+
+const DUMMY_HASH = "00000000000000000000000000000000:" + "0".repeat(128);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(res);
@@ -9,12 +12,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    const ipHash = getClientIpHash(req);
+    if (!(await enforceRateLimit(res, `login:${ipHash}`, 10, 15 * 60))) return;
+
+    let body: Record<string, unknown>;
+    try {
+      body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    } catch {
+      return res.status(400).json({ error: "Invalid request body." });
+    }
+
     const username = normalizeUsername(String(body.username || ""));
     const password = String(body.password || "");
 
     if (!username || !password) {
       return res.status(401).json({ error: "Invalid username or password." });
+    }
+    if (password.length > 128) {
+      return res.status(400).json({ error: "Password must be 128 characters or fewer." });
     }
 
     await ensureUsersTable();
@@ -24,7 +39,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       args: [username],
     });
     const row = resDb.rows[0];
-    if (!row || !verifyPassword(password, String(row.password_hash))) {
+    if (!row) {
+      verifyPassword(password, DUMMY_HASH);
+      return res.status(401).json({ error: "Invalid username or password." });
+    }
+    if (!verifyPassword(password, String(row.password_hash))) {
       return res.status(401).json({ error: "Invalid username or password." });
     }
 
@@ -40,8 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       token,
       user: { id, username: uname, isUnlimited, dailyRemaining },
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to sign in";
-    return res.status(500).json({ error: message });
+  } catch {
+    return res.status(500).json({ error: "Something went wrong. Please try again." });
   }
 }

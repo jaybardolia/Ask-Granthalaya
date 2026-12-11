@@ -47,8 +47,10 @@ export function verifyPassword(password: string, stored: string): boolean {
 }
 
 function getJwtSecret(): string {
-  const secret = (process.env.JWT_SECRET || process.env.APP_ACCESS_PIN || "").trim();
-  if (!secret) throw new Error("JWT_SECRET must be configured.");
+  const secret = (process.env.JWT_SECRET || "").trim();
+  if (secret.length < 16) {
+    throw new Error("JWT_SECRET must be configured (min 16 characters).");
+  }
   return secret;
 }
 
@@ -97,6 +99,7 @@ export function getTodayIstDate(): string {
 }
 
 export interface UsageCheckResult {
+  exists: boolean;
   allowed: boolean;
   unlimited: boolean;
   remaining: number | null;
@@ -110,39 +113,60 @@ export async function checkUserUsage(userId: string): Promise<UsageCheckResult> 
     args: [userId],
   });
   const row = res.rows[0];
-  if (!row) return { allowed: false, unlimited: false, remaining: 0 };
+  if (!row) return { exists: false, allowed: false, unlimited: false, remaining: 0 };
   if (Number(row.is_unlimited) === 1) {
-    return { allowed: true, unlimited: true, remaining: null };
+    return { exists: true, allowed: true, unlimited: true, remaining: null };
   }
   const today = getTodayIstDate();
   const count = String(row.daily_date) === today ? Number(row.daily_count) : 0;
   if (count >= DAILY_LIMIT) {
-    return { allowed: false, unlimited: false, remaining: 0 };
+    return { exists: true, allowed: false, unlimited: false, remaining: 0 };
   }
-  return { allowed: true, unlimited: false, remaining: DAILY_LIMIT - count };
+  return { exists: true, allowed: true, unlimited: false, remaining: DAILY_LIMIT - count };
 }
 
-export async function checkAndIncrementUsage(userId: string): Promise<UsageCheckResult> {
+export async function reserveDailyQuota(userId: string): Promise<UsageCheckResult> {
   await ensureUsersTable();
   const db = getDb();
+  const today = getTodayIstDate();
   const res = await db.execute({
-    sql: "SELECT is_unlimited, daily_count, daily_date FROM users WHERE id = ?",
-    args: [userId],
+    sql: `
+      UPDATE users
+      SET daily_count = CASE WHEN daily_date = ? THEN daily_count + 1 ELSE 1 END,
+          daily_date = ?
+      WHERE id = ? AND (is_unlimited = 1 OR daily_date != ? OR daily_count < ?)
+      RETURNING is_unlimited, daily_count
+    `,
+    args: [today, today, userId, today, DAILY_LIMIT],
   });
   const row = res.rows[0];
-  if (!row) return { allowed: false, unlimited: false, remaining: 0 };
-  if (Number(row.is_unlimited) === 1) {
-    return { allowed: true, unlimited: true, remaining: null };
+  if (!row) {
+    const check = await db.execute({ sql: "SELECT id FROM users WHERE id = ?", args: [userId] });
+    if (check.rows.length === 0) {
+      return { exists: false, allowed: false, unlimited: false, remaining: 0 };
+    }
+    return { exists: true, allowed: false, unlimited: false, remaining: 0 };
   }
+  const unlimited = Number(row.is_unlimited) === 1;
+  const count = Number(row.daily_count);
+  return {
+    exists: true,
+    allowed: true,
+    unlimited,
+    remaining: unlimited ? null : Math.max(0, DAILY_LIMIT - count),
+  };
+}
+
+export async function refundDailyQuota(userId: string): Promise<void> {
+  await ensureUsersTable();
+  const db = getDb();
   const today = getTodayIstDate();
-  const currentCount = String(row.daily_date) === today ? Number(row.daily_count) : 0;
-  if (currentCount >= DAILY_LIMIT) {
-    return { allowed: false, unlimited: false, remaining: 0 };
-  }
-  const newCount = currentCount + 1;
   await db.execute({
-    sql: "UPDATE users SET daily_count = ?, daily_date = ? WHERE id = ?",
-    args: [newCount, today, userId],
+    sql: `
+      UPDATE users
+      SET daily_count = CASE WHEN daily_count > 0 THEN daily_count - 1 ELSE 0 END
+      WHERE id = ? AND is_unlimited = 0 AND daily_date = ?
+    `,
+    args: [userId, today],
   });
-  return { allowed: true, unlimited: false, remaining: Math.max(0, DAILY_LIMIT - newCount) };
 }

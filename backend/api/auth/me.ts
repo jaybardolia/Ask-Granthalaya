@@ -15,6 +15,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const usage = await checkUserUsage(auth.userId);
+    if (!usage.exists) {
+      return res.status(401).json({ error: "User account not found." });
+    }
     return res.status(200).json({
       user: {
         id: auth.userId,
@@ -23,8 +26,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         dailyRemaining: usage.remaining,
       },
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to load profile";
-    return res.status(500).json({ error: message });
+  } catch {
+    return res.status(500).json({ error: "Something went wrong. Please try again." });
   }
 }

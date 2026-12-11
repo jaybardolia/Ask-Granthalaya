@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { applyCors } from "../../lib/auth.js";
 import { getDb } from "../../lib/rag.js";
+import { enforceRateLimit, getClientIpHash } from "../../lib/rateLimit.js";
 import { DAILY_LIMIT, ensureUsersTable, hashPassword, normalizeUsername, signSessionToken } from "../../lib/users.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -10,15 +11,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    const ipHash = getClientIpHash(req);
+    if (!(await enforceRateLimit(res, `signup:${ipHash}`, 3, 24 * 60 * 60))) return;
+
+    let body: Record<string, unknown>;
+    try {
+      body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    } catch {
+      return res.status(400).json({ error: "Invalid request body." });
+    }
+
     const username = normalizeUsername(String(body.username || ""));
     const password = String(body.password || "");
 
     if (!username) {
       return res.status(400).json({ error: "Username must be 3–30 characters (letters, numbers, ., _, -)." });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ error: "Password must be at least 6 characters." });
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: "Password must be between 6 and 128 characters." });
     }
 
     await ensureUsersTable();
@@ -45,8 +55,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       token,
       user: { id, username, isUnlimited: false, dailyRemaining: DAILY_LIMIT },
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to create account";
-    return res.status(500).json({ error: message });
+  } catch {
+    return res.status(500).json({ error: "Something went wrong. Please try again." });
   }
 }
